@@ -18,6 +18,7 @@
 #include "ui.h"
 #include "update.h"
 #include "audio.h"
+#include "memopt.h"
 
 DWORD qs_now(void) { return GetTickCount(); }
 double qs_clamp(double v, double a, double b) { return v < a ? a : (v > b ? b : v); }
@@ -60,6 +61,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     int swAnim = 0;           /* 设置页开关弹簧是否未收敛，并入帧驱动 */
 
     (void)prev; (void)cmdline; (void)show;
+    if (memopt_worker()) return 0;
     a->inst = inst;
     a->visible = 1;
     a->dirty = 1;

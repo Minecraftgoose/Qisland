@@ -5,6 +5,7 @@
 #include "canvas.h"
 #include "font.h"
 #include "anim.h"
+#include "perf.h"
 #include "countdown.h"
 #include "ui.h"
 #include "input.h"
@@ -217,6 +218,10 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_APP_UPDATE_PROGRESS:
         update_on_progress(a, wp, lp);
+        return 0;
+    case WM_APP_MEMOPT_DONE:
+        perf_force_sample(&a->perf);
+        a->dirty = 1;
         return 0;
     case WM_DPICHANGED:
         /* 低字 = 新 DPI X； lParam = 系统建议的新窗口矩形。 */

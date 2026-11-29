@@ -14,6 +14,7 @@ const WCHAR *tooltip_text(int id)
     case H_BRI:          return L"调节亮度，点击切换滑块";
     case H_VOL:          return L"调节音量，点击切换滑块";
     case H_TASKMGR:      return L"任务管理器";
+    case H_PERF_MEM_RING: return L"优化内存";
     case H_PLAY:         return L"开始或暂停倒计时";
     case H_RESET:        return L"重新倒计时";
     case H_SLIDER_VOL:   return L"拖动调节音量";

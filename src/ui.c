@@ -21,6 +21,7 @@
 #include "update.h"
 #include "audio.h"
 #include "window.h"
+#include "memopt.h"
 
 typedef struct { double x, y, w, h; } DBox;
 
@@ -30,6 +31,7 @@ typedef struct {
     DBox num[3], colon[2];
     DBox title, hint, pageTitle, sVol, sBri, note, hdots;
     DBox clip, clipClear;                 /* 剪贴板历史内容区 / 清空图标 */
+    DBox memRing;                         /* 性能页内存圆环：与 perf_draw 同源 */
     double dotsPitch;                     /* 横点间距（= 竖点间距，带密集上限） */
     DBox notify, notifyClose;             /* 即时通知卡片本体 / 右上角关闭 */
     SetBoxes set;                         /* 设置页：绘制与命中同源的稳定几何 */
@@ -117,6 +119,18 @@ static void compute(App *a, double W, double H, Boxes *b)
 
     ZeroMemory(b, sizeof(*b));
     b->W = W; b->H = H; b->L = L;
+
+    /* 内存圆环：用 perf_draw 的标称尺寸与同一组比例，命中框套住整圈 */
+    {
+        double rad  = qs_clamp(H0 * 0.245, 20.0, 46.0);
+        double th   = rad * 0.20;
+        double cy   = H0 * 0.445;
+        double x0   = L0 + W0 * 0.112;
+        double gap  = W0 * 0.026;
+        double cx   = x0 + rad + (2.0 * rad + gap);
+        double half = rad + th * 0.5;
+        b->memRing = (DBox){ cx - half, cy - half, 2.0 * half, 2.0 * half };
+    }
 
     /* 最左竖条：滚轮切换热区 */
     b->wheel = (DBox){ L + 0.016 * W, H * 0.10, 0.078 * W, H * 0.80 };
@@ -412,9 +426,10 @@ void ui_layout(App *a, double W, double H)
         } else {
             add_hit(u, H_ABOUT_REPO, s2d(b.set.aboutRepo));
         }
-    } else if (perf_view(a->ui.view) || empty_view(a->ui.view) ||
-               date_view(a->ui.view)) {
-        /* 日期时钟页 / 性能监测页 / 留空卡都是只读展示：不注册任何可点控件， 只保留最左竖条的滚轮切档热区（上面已 add_hit）。 */
+    } else if (perf_view(a->ui.view)) {
+        add_hit(u, H_PERF_MEM_RING, b.memRing);
+    } else if (empty_view(a->ui.view) || date_view(a->ui.view)) {
+        /* 日期时钟页与留空卡只读，只保留最左竖条的滚轮切档热区 */
     } else {
         add_hit(u, H_HIDE,    b.hide);
         add_hit(u, H_BRI,     b.bri);
@@ -706,6 +721,9 @@ void ui_activate(App *a, int id, int x, int y)
     case H_TASKMGR:
         sys_open_taskmgr();
         a->dirty = 1;
+        break;
+    case H_PERF_MEM_RING:
+        memopt_run(a->hwnd);
         break;
     case H_ABOUT_REPO:
         /* 关于页仓库链接：交给系统默认浏览器，不在岛内嵌任何网页 */

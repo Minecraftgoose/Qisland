@@ -17,6 +17,7 @@
 #include "input.h"
 #include "ui.h"
 #include "update.h"
+#include "audio.h"
 
 DWORD qs_now(void) { return GetTickCount(); }
 double qs_clamp(double v, double a, double b) { return v < a ? a : (v > b ? b : v); }
@@ -85,6 +86,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     balloon_init(a);            /* 需要 hwnd：注册 WinEvent 气泡监听（无后台线程） */
     tray_init(a);               /* 需要 hwnd：系统托盘图标 + 右键菜单（NIM_ADD） */
     input_init(a);
+    audio_init();               /* 环回捕获在独立线程，窗口与 COM 已就绪 */
 
     a->anim.lastTick = qs_now();
     a->lastRender = a->anim.lastTick;
@@ -137,7 +139,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
                 char c[16];
                 int changed, need;
                 qs_clock_a(c, sizeof(c));
-                active = anim_active(&a->anim, a->ui.view) || swAnim;
+                active = anim_active(&a->anim, a->ui.view) || swAnim ||
+                         audio_active();
                 changed = (strcmp(c, a->lastClock) != 0);
                 need = active || a->dirty || changed;
                 if (a->dirty) a->dirty = 0;
@@ -154,6 +157,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 
 cleanup:
     update_shutdown();          /* 先让检查更新的线程收手，别再往将销毁的窗口发消息 */
+    audio_shutdown();           /* 环回线程不碰窗口，先收手再销毁画布 */
     input_shutdown(a);          /* 编辑中会先保存便签 */
     note_shutdown(&a->note);
     clip_shutdown(&a->clip, a);

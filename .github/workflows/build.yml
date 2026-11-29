@@ -45,6 +45,15 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: cache MSYS2 packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/msys64/var/cache/pacman/pkg
+          key: ${{ runner.os }}-msys2-mingw64-v1-${{ hashFiles('.github/workflows/build.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-msys2-mingw64-v1-
+            ${{ runner.os }}-msys2-mingw64-
+
       - name: install MinGW-w64 GCC and NSIS
         uses: msys2/setup-msys2@v2
         with:
@@ -113,7 +122,7 @@ jobs:
               return ver, f"{a}.{b}.{c}.{d}", f"{a},{b},{c},{d}", bool(re.search(r"[-+]", m.group(5)))
 
           cur = re.search(r'QI_VERSION_STR\s+"([^"]+)"', open(vh, encoding="utf-8").read())
-          current = cur.group(1) if cur else "0.3.6.4"
+          current = cur.group(1) if cur else "0.3.6.5"
           ref = os.environ.get("GITHUB_REF", "")
           tag = os.environ.get("INPUT_TAG", "").strip() or (
               ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "")

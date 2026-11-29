@@ -19,6 +19,7 @@
 #include "capsuleicon.h"
 #include "input.h"
 #include "update.h"
+#include "audio.h"
 
 typedef struct { double x, y, w, h; } DBox;
 
@@ -1141,7 +1142,7 @@ void ui_render(App *a)
                            ACCENT_R, ACCENT_G, ACCENT_B, ta);
         } else {
             
-            double d = CAPSULE_ICON_RATIO * ISLAND_H * a->u;
+            double d = CAPSULE_ICON_RATIO * ISLAND_H * a->u * audio_scale();
             double right = sx + ISLAND_W * a->u - CLOCK_PAD * a->u;
             capsule_icon_draw(&a->canvas, right - d * 0.5,
                               cy, d, ta);

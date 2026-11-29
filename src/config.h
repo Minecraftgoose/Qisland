@@ -57,30 +57,15 @@
 #define EXP_DAMP_IN     19.0
 #define SIZE_TAU        0.11
 
-/* 启动入场：四周光点汇入中心，胶囊长成并带一圈柔光 */
+/* 启动入场：细线长成正圆，圆向两侧伸展成胶囊，外缘一圈柔光 */
 #define INTRO_BASE_MS    640          /* 1.0 倍速下的基准时长，毫秒 */
-#define INTRO_SPEED      0.5          /* 播放倍速，越小越慢 */
+#define INTRO_SPEED      0.25         /* 播放倍速，越小越慢 */
 #define INTRO_MS         (int)((double)INTRO_BASE_MS / INTRO_SPEED)
-#define INTRO_LINE_W     2.0         /* 起始细线宽，逻辑像素 */
-#define INTRO_LINE_H     2.0         /* 起始细线高，逻辑像素 */
-#define INTRO_H_DELAY    0.10        /* 高度比宽度晚起步的比例 */
-#define INTRO_BACK_C1    1.62        /* 宽度回弹强度，越大弹得越明显 */
-#define INTRO_TEXT_AT    0.55        /* 岛内文字开始淡入的进度 */
+#define INTRO_LINE_W     2.0         /* 起始细线边长，逻辑像素 */
+#define INTRO_CIRCLE_END 0.42        /* 细线长成正圆所占的进度 */
+#define INTRO_BACK_C1    1.62        /* 宽度伸展的回弹强度 */
+#define INTRO_TEXT_AT    0.62        /* 岛内文字开始淡入的进度 */
 #define INTRO_TEXT_LIFT  6.0         /* 文字上移归位的距离，逻辑像素 */
-
-/* 四面八方汇集的光点 */
-#define INTRO_DOTS       32           /* 光点数量，按角度均分一圈 */
-#define INTRO_DOT_R      2.8         /* 光点半径，逻辑像素 */
-#define INTRO_DOT_CR     196         /* 光点颜色，冷白偏蓝 */
-#define INTRO_DOT_CG     228
-#define INTRO_DOT_CB     255
-#define INTRO_DOT_A      0.95        /* 光点峰值不透明度 */
-#define INTRO_TRAIL      3           /* 每个光点的尾迹残影数 */
-#define INTRO_TRAIL_GAP  3.2         /* 残影间距，逻辑像素 */
-#define INTRO_FLY_END    0.58        /* 汇集结束的进度 */
-#define INTRO_DOT_FADE   0.60        /* 飞行进度超过此值后开始淡出 */
-#define INTRO_DOT_DELAY  0.10        /* 各光点到达时间的错峰幅度 */
-#define INTRO_SPREAD     1.02        /* 起点相对画布边界的外扩系数 */
 
 /* 胶囊外缘柔光，上下左右整圈 */
 #define INTRO_GLOW_PX    22.0        /* 外发光半径，逻辑像素 */
@@ -194,6 +179,20 @@
 #define CLIP_FONT_MAX   QS_PX(26)
 #define CLIP_LINE_GAP   1.48              /* 行高 / 字号 */
 #define CLIP_SCROLL_STEP 1                /* 滚轮一格滚动行数 */
+
+/* 系统混音环回：频段拆分与圆形缩放 */
+#define AUD_FFT_N        1024
+#define AUD_FFT_LOG2     10
+#define AUD_LOW_HZ       250.0
+#define AUD_MID_HZ       2000.0
+#define AUD_GATE         0.0008
+#define AUD_SAT          0.18
+#define AUD_AMP_LOW      0.34
+#define AUD_AMP_MID      0.20
+#define AUD_AMP_HIGH     0.12
+#define AUD_ATTACK       0.42
+#define AUD_RELEASE      0.22
+#define AUD_HOLD_MS      120
 
 /* 即时通知 */
 #define NOTIFY_MS       5000

@@ -110,6 +110,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
             ui_poll(a);
             clip_poll(&a->clip, a);
             notify_tick(&a->notify, a, now);
+            if (sys_poll(&a->sys, a->hwnd)) a->dirty = 1;
 
             if (a->visible && a->hover &&
                 cards_draw(a->ui.view) == DRAW_PERF &&

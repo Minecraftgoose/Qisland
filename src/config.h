@@ -50,7 +50,6 @@
 #define HUGE_MAX_H      560.0
 #define PAD             12.0
 #define OVERSHOOT       1.10
-#define TOP_GAP         10.0
 
 /* 动画 */
 #define EXP_K           110.0
@@ -96,6 +95,12 @@
 #define HOVER_MARGIN    2.0
 #define WHEEL_DEBOUNCE  90
 #define APPLY_THROTTLE  120
+/* 系统值回读与用户操作保护 */
+#define SYS_VOL_POLL_MS   150
+#define SYS_BRI_POLL_MS   2000
+#define SYS_USER_GUARD_MS 800
+#define SYS_VOL_EPS       0.004
+#define SYS_BRI_EPS       0.4
 #define CD_DEFAULT_SEC  300
 #define CD_MAX_SEC      (24 * 3600 - 1)
 

@@ -233,7 +233,7 @@ void anim_init_sizes(Anim *a, int scrW, int scrH, double u,
     H = (int)((a->hugeH * OVERSHOOT + 2.0 * PAD) * u + 0.5);
     {
         int maxW = scrW - 4;
-        int maxH = scrH - (int)(TOP_GAP * u) - 4
+        int maxH = scrH - 4
                  - (int)(GLOW_PAD_LOG * u + 0.5);
         if (W > maxW) W = maxW;
         if (H > maxH) H = maxH;

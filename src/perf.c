@@ -54,15 +54,28 @@ static void fit_line(FontSet *f, WCHAR *dst, const WCHAR *src,
     dst[i + 1] = 0;
 }
 
+/* RtlGetVersion 不受清单兼容性层影响，返回真实版本号 */
+static int real_os_version(OSVERSIONINFOEXW *os)
+{
+    typedef LONG (WINAPI *pRtlGetVersion)(LPVOID);
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    pRtlGetVersion fn;
+    ZeroMemory(os, sizeof(*os));
+    os->dwOSVersionInfoSize = sizeof(*os);
+    if (nt) {
+        fn = (pRtlGetVersion)(void *)GetProcAddress(nt, "RtlGetVersion");
+        if (fn && fn(os) == 0) return 1;
+    }
+    return GetVersionExW((LPOSVERSIONINFOW)os) != 0;
+}
+
 static void os_name(Perf *p)
 {
     OSVERSIONINFOEXW os;
     SYSTEM_INFO si;
     const WCHAR *base = L"Windows";
     WCHAR sp[24] = L"", arch[16] = L"x86";
-    ZeroMemory(&os, sizeof(os));
-    os.dwOSVersionInfoSize = sizeof(os);
-    if (GetVersionExW((LPOSVERSIONINFOW)&os)) {
+    if (real_os_version(&os)) {
         p->osBuild = os.dwBuildNumber;
         if (os.dwMajorVersion == 6 && os.dwMinorVersion == 1)
             base = (os.wProductType == VER_NT_WORKSTATION) ? L"Windows 7" : L"Windows Server 2008 R2";
@@ -71,7 +84,9 @@ static void os_name(Perf *p)
         else if (os.dwMajorVersion == 6 && os.dwMinorVersion == 3)
             base = (os.wProductType == VER_NT_WORKSTATION) ? L"Windows 8.1" : L"Windows Server 2012 R2";
         else if (os.dwMajorVersion == 10)
-            base = (os.wProductType == VER_NT_WORKSTATION) ? L"Windows 10" : L"Windows Server 2016+";
+            base = (os.wProductType == VER_NT_WORKSTATION)
+                 ? ((os.dwBuildNumber >= 22000) ? L"Windows 11" : L"Windows 10")
+                 : L"Windows Server 2016+";
         else if (os.dwMajorVersion == 5 && os.dwMinorVersion == 1)
             base = L"Windows XP";
         if (os.wServicePackMajor > 0)

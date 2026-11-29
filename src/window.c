@@ -131,7 +131,7 @@ static void window_apply_dpi(App *a, HWND hwnd, UINT dpi, const RECT *suggested)
     font_init(&a->fonts, nu);
 
     x = suggested ? suggested->left : (a->scrW - W) / 2;
-    y = suggested ? suggested->top : (int)(TOP_GAP * nu + 0.5);
+    y = 0;
     SetWindowPos(hwnd, NULL, x, y, W, H + a->canvas.padY,
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
@@ -320,7 +320,7 @@ int window_init(App *a)
     RegisterClassExW(&wc);
 
     posX = (a->scrW - a->winW) / 2;
-    posY = (int)(TOP_GAP * a->u + 0.5);
+    posY = 0;
     a->hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
                               WS_EX_NOACTIVATE,
                               WND_CLASS, APP_NAME, WS_POPUP | WS_VISIBLE,

@@ -17,6 +17,7 @@ typedef struct {
     double vol;        /* 0..1 */
     double bri;        /* 0..100 */
     DWORD  lastApply;
+    DWORD  lastUser, lastVolPoll, lastBriPoll;
 } Sys;
 
 void sys_init(Sys *s);
@@ -25,6 +26,7 @@ int  sys_set_volume(Sys *s, double f);
 int  sys_set_brightness(Sys *s, int pct, HWND hwnd);
 void sys_apply_volume(Sys *s, int force);
 void sys_apply_brightness(Sys *s, int force, HWND hwnd);
+int  sys_poll(Sys *s, HWND hwnd);
 void sys_open_taskmgr(void);
 /* 用 ShellExecuteW("open") 把 QISLAND_REPO_URL 交给系统默认浏览器 */
 void sys_open_repo(void);

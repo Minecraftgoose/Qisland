@@ -206,6 +206,7 @@ void sys_apply_volume(Sys *s, int force)
     DWORD n = qs_now();
     if (!force && n - s->lastApply < APPLY_THROTTLE) return;
     s->lastApply = n;
+    s->lastUser = n;
     sys_set_volume(s, s->vol);
 }
 void sys_apply_brightness(Sys *s, int force, HWND hwnd)
@@ -213,8 +214,114 @@ void sys_apply_brightness(Sys *s, int force, HWND hwnd)
     DWORD n = qs_now();
     if (!force && n - s->lastApply < APPLY_THROTTLE) return;
     s->lastApply = n;
+    s->lastUser = n;
     sys_set_brightness(s, (int)(s->bri + 0.5), hwnd);
 }
+static int read_volume(Sys *s, double *out)
+{
+    float f = 0.0f;
+    HRESULT hr;
+    if (!s->volOK || !s->epVol) return 0;
+    hr = s->epVol->lpVtbl->GetMasterVolumeLevelScalar(s->epVol, &f);
+    if (FAILED(hr)) return 0;
+    *out = qs_clamp((double)f, 0.0, 1.0);
+    return 1;
+}
+
+static int read_brightness_wmi(Sys *s, double *out)
+{
+    IEnumWbemClassObject *pe = NULL;
+    BSTR wql, q;
+    HRESULT hr;
+    int ok = 0;
+    if (!s->wmiOK || !s->wmiSvc) return 0;
+    wql = SysAllocString(L"WQL");
+    q = SysAllocString(
+        L"SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active=True");
+    if (wql && q) {
+        hr = s->wmiSvc->lpVtbl->ExecQuery(s->wmiSvc, wql, q,
+                                          WBEM_FLAG_FORWARD_ONLY | 0x10,
+                                          NULL, &pe);
+        if (SUCCEEDED(hr) && pe) {
+            IWbemClassObject *obj = NULL;
+            ULONG ret = 0;
+            hr = pe->lpVtbl->Next(pe, WBEM_INFINITE, 1, &obj, &ret);
+            if (SUCCEEDED(hr) && obj && ret) {
+                VARIANT v;
+                double b = -1.0;
+                VariantInit(&v);
+                hr = obj->lpVtbl->Get(obj, L"CurrentBrightness", 0, &v, NULL, NULL);
+                if (SUCCEEDED(hr)) {
+                    if (v.vt == VT_UI1) b = (double)v.bVal;
+                    else if (v.vt == VT_I4) b = (double)v.lVal;
+                    else if (v.vt == VT_UI4) b = (double)v.ulVal;
+                }
+                VariantClear(&v);
+                obj->lpVtbl->Release(obj);
+                if (b >= 0.0) { *out = qs_clamp(b, 0.0, 100.0); ok = 1; }
+            }
+            pe->lpVtbl->Release(pe);
+        }
+    }
+    if (q) SysFreeString(q);
+    if (wql) SysFreeString(wql);
+    return ok;
+}
+
+static int read_brightness_ddc(Sys *s, HWND hwnd, double *out)
+{
+    HMONITOR hm;
+    DWORD n = 0;
+    LPPHYSICAL_MONITOR arr;
+    int ok = 0;
+    if (!s->ddcOK || !hwnd) return 0;
+    hm = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+    if (!((pGetNum)s->fnGetNum)(hm, &n) || n == 0) return 0;
+    arr = (LPPHYSICAL_MONITOR)calloc(n, sizeof(PHYSICAL_MONITOR));
+    if (!arr) return 0;
+    if (((pGetMons)s->fnGetMons)(hm, n, arr)) {
+        DWORD i;
+        for (i = 0; i < n && !ok; i++) {
+            DWORD mn = 0, cur = 0, mx = 100;
+            if (((pGetBri)s->fnGetBri)(arr[i].hPhysicalMonitor,
+                                       &mn, &cur, &mx) &&
+                mx > mn && cur >= mn) {
+                *out = qs_clamp((double)(cur - mn) * 100.0 / (double)(mx - mn),
+                                0.0, 100.0);
+                ok = 1;
+            }
+        }
+        ((pDestroy)s->fnDestroy)(n, arr);
+    }
+    free(arr);
+    return ok;
+}
+
+int sys_poll(Sys *s, HWND hwnd)
+{
+    DWORD now = qs_now();
+    double v;
+    int changed = 0;
+    if (now - s->lastUser < SYS_USER_GUARD_MS) return 0;
+    if (now - s->lastVolPoll >= SYS_VOL_POLL_MS) {
+        s->lastVolPoll = now;
+        if (read_volume(s, &v) && fabs(v - s->vol) > SYS_VOL_EPS) {
+            s->vol = v;
+            changed = 1;
+        }
+    }
+    if (now - s->lastBriPoll >= SYS_BRI_POLL_MS) {
+        s->lastBriPoll = now;
+        if (read_brightness_wmi(s, &v) || read_brightness_ddc(s, hwnd, &v)) {
+            if (fabs(v - s->bri) > SYS_BRI_EPS) {
+                s->bri = v;
+                changed = 1;
+            }
+        }
+    }
+    return changed;
+}
+
 void sys_open_taskmgr(void)
 {
     ShellExecuteW(NULL, L"open", L"taskmgr.exe", NULL, NULL, SW_SHOWNORMAL);

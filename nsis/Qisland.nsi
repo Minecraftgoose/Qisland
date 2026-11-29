@@ -8,14 +8,17 @@
 !define MUI_UNICON  "..\src\qisland.ico"
 
 !define APPNAME      "Qisland"
-!define APPVERSION   "0.3.6.3"
-!define APPVERSION4  "0.3.6.3"
+!define APPVERSION   "0.3.6.4"
+!define APPVERSION4  "0.3.6.4"
 !define UNINSTKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\Qisland"
 !define RUNKEY       "Software\Microsoft\Windows\CurrentVersion\Run"
 !define WNDCLASS     "QislandLayeredClass"
 !define SRCDIR       "..\..\软件\Qisland"
 
 Var /GLOBAL OldRunValue
+Var /GLOBAL UpgradeMode
+Var /GLOBAL OldVersion
+Var /GLOBAL OldInstDir
 
 Name "${APPNAME} v${APPVERSION}"
 OutFile "..\..\软件\Qisland-${APPVERSION}-Setup.exe"
@@ -42,6 +45,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright"   "See LICENSE and LICENSES"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Qisland.exe"
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE UpgradeDirPagePre
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -50,8 +54,12 @@ VIAddVersionKey /LANG=1033 "LegalCopyright"   "See LICENSE and LICENSES"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
-; .onInit —— 升级逻辑
+; .onInit —— 只读检测，用户确认安装前不改动系统
 Function .onInit
+  StrCpy $UpgradeMode 0
+  StrCpy $OldVersion ""
+  StrCpy $OldInstDir ""
+  StrCpy $OldRunValue ""
 
   System::Call 'user32::FindWindowW(t "${WNDCLASS}", i 0) i .r0'
   ${If} $0 != 0
@@ -60,13 +68,11 @@ Function .onInit
     Abort
   ${EndIf}
 
-  ; 空 = 全新安装
   ReadRegStr $R0 HKCU "${UNINSTKEY}" "DisplayVersion"
   ${If} $R0 == ""
     Return
   ${EndIf}
 
-  ; 版本比较
   ${VersionCompare} "${APPVERSION}" "$R0" $R1
   ${If} $R1 == 2
     MessageBox MB_OK|MB_ICONSTOP \
@@ -74,42 +80,35 @@ Function .onInit
     Abort
   ${ElseIf} $R1 == 0
     MessageBox MB_YESNO|MB_ICONQUESTION \
-      "已安装相同版本 Qisland ${APPVERSION}，是否重新安装？" IDYES reinstall
+      "已安装相同版本 Qisland ${APPVERSION}，是否重新安装？" IDYES do_upgrade
     Abort
   ${EndIf}
 
-reinstall:
-  StrCpy $OldRunValue ""
+do_upgrade:
+  StrCpy $UpgradeMode 1
+  StrCpy $OldVersion $R0
+  ReadRegStr $OldInstDir HKCU "${UNINSTKEY}" "InstallLocation"
+  ${If} $OldInstDir == ""
+    StrCpy $OldInstDir $INSTDIR
+  ${EndIf}
+  StrCpy $INSTDIR $OldInstDir
   ReadRegStr $OldRunValue HKCU "${RUNKEY}" "Qisland"
-  ReadRegStr $R2 HKCU "${UNINSTKEY}" "InstallLocation"
-  StrCmp $R2 "" legacy_done
-  IfFileExists "$R2\uninst.exe" 0 legacy_done
+FunctionEnd
 
-  Delete "$TEMP\QislandOldUninst.exe"
-  CopyFiles /SILENT "$R2\uninst.exe" "$TEMP\QislandOldUninst.exe"
-  IfErrors legacy_fail 0
-
-  ExecWait '"$TEMP\QislandOldUninst.exe" /S _?=$R2' $R3
-  Delete "$TEMP\QislandOldUninst.exe"
-
-  ${If} $R3 != 0
-    MessageBox MB_OK|MB_ICONSTOP \
-      "旧版本卸载失败（退出码 $R3）。为避免新旧文件混在一起，安装已中止；请手动卸载后重试。"
-    Abort
+; 升级时沿用原目录，跳过目录选择页
+Function UpgradeDirPagePre
+  ${If} $UpgradeMode != 1
+    Return
   ${EndIf}
-
-  ; 显式删掉旧 uninst.exe 
-  Delete "$R2\uninst.exe"
-  DeleteRegKey HKCU "${UNINSTKEY}"
-  StrCpy $INSTDIR $R2
-  Goto legacy_done
-
-legacy_fail:
-  MessageBox MB_OK|MB_ICONSTOP \
-    "无法准备旧版本卸载程序，安装已中止；请手动卸载旧版后重试。"
+  StrCpy $INSTDIR $OldInstDir
+  ${If} $OldVersion == "${APPVERSION}"
+    MessageBox MB_OK|MB_ICONINFORMATION \
+      "已安装 Qisland ${APPVERSION}，将在原目录重新安装：$\r$\n$INSTDIR"
+  ${Else}
+    MessageBox MB_OK|MB_ICONINFORMATION \
+      "检测到已安装 Qisland v$OldVersion，将升级到 v${APPVERSION}。$\r$\n沿用原安装目录：$\r$\n$INSTDIR"
+  ${EndIf}
   Abort
-
-legacy_done:
 FunctionEnd
 
 ; 清理历史版本遗留的废弃文件
@@ -123,15 +122,47 @@ Function CleanLegacyFiles
   Delete "$INSTDIR\assets\透明圆形.png"
   Delete "$INSTDIR\assets\ATTRIBUTION.txt"
   Delete "$INSTDIR\assets\Apache-2.0.txt"
+  Delete "$INSTDIR\LICENSES\Apache-2.0.txt"
   Delete "$INSTDIR\assets\Font-Awesome-Free-License.txt"
   Delete "$INSTDIR\assets\MIT-lunar-javascript.txt"
   Delete "$INSTDIR\assets\NOTICE-lunar-calendar.txt"
   Delete "$INSTDIR\assets\OPPO-Sans-4.0-License-Notice.txt"
+  Delete "$INSTDIR\assets\LICENSE-lunar-calendar.txt"
+  Delete "$INSTDIR\assets\LICENSE-MIT-lunar.txt"
+  Delete "$INSTDIR\assets\LICENSE.txt"
+  Delete "$INSTDIR\assets\OPPO Sans 4.0 License Notice.txt"
 FunctionEnd
 
 ; 主安装节
 Section "!${APPNAME}" SEC_MAIN
   SectionIn RO
+
+  ${If} $UpgradeMode == 1
+    DetailPrint "Qisland 更新：v$OldVersion -> v${APPVERSION}"
+    DetailPrint "沿用安装目录：$INSTDIR"
+    IfFileExists "$OldInstDir\uninst.exe" 0 legacy_done
+    InitPluginsDir
+    Delete "$PLUGINSDIR\QislandOldUninst.exe"
+    CopyFiles /SILENT "$OldInstDir\uninst.exe" "$PLUGINSDIR\QislandOldUninst.exe"
+    IfErrors legacy_fail 0
+    ExecWait '"$PLUGINSDIR\QislandOldUninst.exe" /S _?=$OldInstDir' $R3
+    Delete "$PLUGINSDIR\QislandOldUninst.exe"
+    ${If} $R3 != 0
+      MessageBox MB_OK|MB_ICONSTOP \
+        "旧版本卸载失败（退出码 $R3）。为避免新旧文件混在一起，安装已中止；请手动卸载后重试。"
+      Abort
+    ${EndIf}
+    Delete "$OldInstDir\uninst.exe"
+    DeleteRegKey HKCU "${UNINSTKEY}"
+    Goto legacy_done
+
+legacy_fail:
+    MessageBox MB_OK|MB_ICONSTOP \
+      "无法准备旧版本卸载程序，安装已中止；请手动卸载旧版后重试。"
+    Abort
+  ${EndIf}
+
+legacy_done:
   SetOutPath "$INSTDIR"
   Call CleanLegacyFiles
   SetOverwrite on
@@ -146,7 +177,6 @@ Section "!${APPNAME}" SEC_MAIN
 
   SetOutPath "$INSTDIR\LICENSES"
   File "${SRCDIR}\LICENSES\ATTRIBUTION.txt"
-  File "${SRCDIR}\LICENSES\Apache-2.0.txt"
   File "${SRCDIR}\LICENSES\Font-Awesome-Free-License.txt"
   File "${SRCDIR}\LICENSES\MIT-lunar-javascript.txt"
   File "${SRCDIR}\LICENSES\NOTICE-lunar-calendar.txt"

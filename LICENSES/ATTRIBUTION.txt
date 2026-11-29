@@ -1,7 +1,7 @@
 Qisland — third-party attribution / 第三方署名与许可
 ================================================================
 
-本目录（LICENSES/）是仓库里所有第三方许可全文的集中存放处。
+本目录（LICENSES/）集中存放第三方许可全文与 NOTICE，项目自身的 Apache-2.0 许可全文见仓库根 LICENSE。
 CI 在组装 NSIS 打包目录时会把本目录全部文件复制进
 「软件/Qisland/LICENSES/」，由 NSIS 释放到安装目录的 LICENSES\，
 因此安装包里同样带有全部许可全文（OPPO Sans 许可要求任何副本
@@ -9,7 +9,6 @@ CI 在组装 NSIS 打包目录时会把本目录全部文件复制进
 两个字体与通知音效，不混入许可文本或图标原图。
 
 索引：
-  Apache-2.0.txt                    Apache License 2.0 全文
   MIT-lunar-javascript.txt          MIT License（lunar-javascript 数据表）
   Font-Awesome-Free-License.txt     Font Awesome Free License
   OPPO-Sans-4.0-License-Notice.txt  OPPO Sans Fonts License Notice
@@ -40,7 +39,7 @@ metadata/icons.yml in that package; see src/icons.h.
 
 [3] lunar-calendar  —— 本地农历 / 24 节气库（纯 C）
 Upstream: https://github.com/iseemoon/lunar-calendar
-License: Apache License 2.0 (full text in LICENSES/Apache-2.0.txt)
+License: Apache License 2.0 (full text in LICENSE at repository root)
 Files: compiled into Qisland.exe (src/vendor/lunar_date.c, solar_term.c)
 Modifications: see LICENSES/NOTICE-lunar-calendar.txt
 Covers 1900-2099 with exact per-year solar-term timestamps. No network use.

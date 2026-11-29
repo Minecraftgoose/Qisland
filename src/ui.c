@@ -20,6 +20,7 @@
 #include "input.h"
 #include "update.h"
 #include "audio.h"
+#include "window.h"
 
 typedef struct { double x, y, w, h; } DBox;
 
@@ -617,6 +618,7 @@ void ui_draw(App *a, double W, double H, double k)
 
 int ui_hit(const App *a, int x, int y)
 {
+    if (!a->anim.introDone) return H_NONE;
     for (int i = 0; i < a->ui.hitN; i++) {
         const RECT *r = &a->ui.hits[i].rc;
         if (x >= r->left && x < r->right && y >= r->top && y < r->bottom)
@@ -699,8 +701,7 @@ void ui_activate(App *a, int id, int x, int y)
         settings_click(a, id, x, y);
         break;
     case H_HIDE:
-        a->visible = 0; a->hover = 0; a->anim.expanded = 0; a->dirty = 1;
-        ShowWindow(a->hwnd, SW_HIDE);
+        window_hide(a);
         break;
     case H_TASKMGR:
         sys_open_taskmgr();
@@ -978,6 +979,7 @@ void ui_poll(App *a)
     POINT pt, c;
     int down, over;
     if (!a->visible || !a->hwnd || !IsWindowVisible(a->hwnd)) return;
+    if (!a->anim.introDone) return;
     if (!GetCursorPos(&pt)) return;
     c = pt;
     ScreenToClient(a->hwnd, &c);
@@ -1142,9 +1144,10 @@ void ui_render(App *a)
                            ACCENT_R, ACCENT_G, ACCENT_B, ta);
         } else {
             
-            double d = CAPSULE_ICON_RATIO * ISLAND_H * a->u * audio_scale();
+            double d0 = CAPSULE_ICON_RATIO * ISLAND_H * a->u;
+            double d = d0 * audio_scale();
             double right = sx + ISLAND_W * a->u - CLOCK_PAD * a->u;
-            capsule_icon_draw(&a->canvas, right - d * 0.5,
+            capsule_icon_draw(&a->canvas, right - d0 * 0.5,
                               cy, d, ta);
         }
     }

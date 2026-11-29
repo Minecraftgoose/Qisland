@@ -11,11 +11,55 @@ static double intro_back(double x)
     return 1.0 + (INTRO_BACK_C1 + 1.0) * u * u * u + INTRO_BACK_C1 * u * u;
 }
 
+/* 反向播放时把进度镜像，形状从当前帧接着走，不跳回起点 */
+static void trans_begin(Anim *a, int dir, int kind)
+{
+    DWORD now = qs_now();
+    if (!a->introDone && a->transDir != dir) {
+        a->intro = qs_clamp(1.0 - a->intro, 0.0, 1.0);
+        a->introStart = now - (DWORD)(a->intro * (double)INTRO_MS);
+    } else if (a->introDone) {
+        a->intro = 0.0;
+        a->introStart = now;
+    }
+    a->introDone = 0;
+    a->transDir = dir;
+    a->transKind = kind;
+    a->exp = 0.0; a->expV = 0.0; a->expanded = 0;
+    a->overrideMid = 0;
+}
+
 void anim_intro_begin(Anim *a)
 {
     a->intro = 0.0;
     a->introDone = 0;
     a->introStart = qs_now();
+    a->transDir = 1;
+    a->transKind = ANIM_ACT_NONE;
+    a->exp = 0.0; a->expV = 0.0; a->expanded = 0;
+    a->overrideMid = 0;
+}
+
+void anim_show_begin(Anim *a) { trans_begin(a, 1, ANIM_ACT_NONE); }
+void anim_hide_begin(Anim *a) { trans_begin(a, 0, ANIM_ACT_HIDE); }
+void anim_quit_begin(Anim *a) { trans_begin(a, 0, ANIM_ACT_QUIT); }
+
+int anim_trans_kind(const Anim *a) { return a->transKind; }
+
+int anim_trans_action(Anim *a)
+{
+    int k;
+    if (!a->introDone || !a->transKind) return ANIM_ACT_NONE;
+    k = a->transKind;
+    a->transKind = ANIM_ACT_NONE;
+    return k;
+}
+
+/* 视觉进度：正向就是播放进度，反向是它的倒放 */
+static double intro_visual(const Anim *a)
+{
+    double t = qs_clamp(a->intro, 0.0, 1.0);
+    return a->transDir ? t : 1.0 - t;
 }
 
 /* 细线先长成正圆，圆再向两侧伸展成胶囊，圆角始终取高度的一半 */
@@ -27,7 +71,7 @@ void anim_intro_geometry(const Anim *a, double w, double h, double r,
     *iw = w; *ih = h; *ir = r; *fade = 1.0; *lift = 0.0;
     if (a->introDone) return;
 
-    t = qs_clamp(a->intro, 0.0, 1.0);
+    t = intro_visual(a);
     if (t < INTRO_CIRCLE_END) {
         p = t / INTRO_CIRCLE_END;
         p = p * p * (3.0 - 2.0 * p);
@@ -49,11 +93,9 @@ void anim_intro_geometry(const Anim *a, double w, double h, double r,
 }
 
 /* 光晕强度：起步微光，成形时冲到峰值，落定收回常驻值 */
-static double intro_glow_amp(const Anim *a)
+static double glow_at(double t)
 {
-    double t, x;
-    if (a->introDone) return INTRO_GLOW_IDLE;
-    t = a->intro;
+    double x;
     if (t <= 0.0) return INTRO_GLOW_IDLE;
     if (t < INTRO_GLOW_PEAK) {
         x = t / INTRO_GLOW_PEAK;
@@ -64,6 +106,15 @@ static double intro_glow_amp(const Anim *a)
     if (x > 1.0) x = 1.0;
     x = x * x * (3.0 - 2.0 * x);
     return INTRO_GLOW_MAX + (INTRO_GLOW_IDLE - INTRO_GLOW_MAX) * x;
+}
+
+static double intro_glow_amp(const Anim *a)
+{
+    double amp;
+    if (a->introDone) return INTRO_GLOW_IDLE;
+    amp = glow_at(intro_visual(a));
+    if (!a->transDir) amp *= 1.0 - qs_clamp(a->intro, 0.0, 1.0);
+    return amp;
 }
 
 /* 按圆角矩形距离场铺外发光，内缘再补一道极窄高光 */
@@ -220,6 +271,10 @@ int anim_active(const Anim *a, int view)
 
 void anim_geometry(const Anim *a, double *w, double *h, double *r)
 {
+    if (!a->introDone) {
+        *w = ISLAND_W; *h = ISLAND_H; *r = ISLAND_R;
+        return;
+    }
     *w = ISLAND_W + (a->curW - ISLAND_W) * a->exp;
     *h = ISLAND_H + (a->curH - ISLAND_H) * a->exp;
     *r = ISLAND_R + (a->curR - ISLAND_R) * a->exp;

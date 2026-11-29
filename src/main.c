@@ -108,6 +108,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
             if (dt > 0.05) dt = 0.05;
             a->anim.lastTick = now;
             anim_tick(&a->anim, dt, a->ui.view);
+            {
+                int act = anim_trans_action(&a->anim);
+                if (act == ANIM_ACT_HIDE) { window_hide_now(a); continue; }
+                if (act == ANIM_ACT_QUIT) { PostQuitMessage(0); continue; }
+            }
             swAnim = settings_tick(&a->settings, dt);
             ui_poll(a);
             clip_poll(&a->clip, a);

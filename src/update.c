@@ -853,7 +853,7 @@ void update_button_click(HWND hwnd)
         /* 安装包要查窗口类，先退出让窗口销毁，再在 cleanup 末尾运行 */
         if (!g_setup[0]) return;
         g_armed = 1;
-        PostQuitMessage(0);
+        PostMessageW(hwnd, WM_APP_QUIT, 0, 0);
         return;
     default:
         update_check(hwnd);

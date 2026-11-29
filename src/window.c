@@ -140,18 +140,61 @@ static void window_apply_dpi(App *a, HWND hwnd, UINT dpi, const RECT *suggested)
     a->dirty = 1;
 }
 
+/* 通知若正占着画布，先收起它，且不让它的收尾把窗口一起隐藏 */
+static void trans_clear_notify(App *a)
+{
+    if (!notify_active(&a->notify)) return;
+    a->notify.forcedVisible = 0;
+    notify_dismiss(&a->notify, a);
+}
+
 void window_show(App *a)
 {
-    a->visible = 1; a->hover = 0; a->anim.expanded = 0;
-    ShowWindow(a->hwnd, SW_SHOWNA);
-    SetWindowPos(a->hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (anim_trans_kind(&a->anim) == ANIM_ACT_QUIT) return;
+    trans_clear_notify(a);
+    if (!a->visible) {
+        a->visible = 1;
+        ShowWindow(a->hwnd, SW_SHOWNA);
+        SetWindowPos(a->hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    a->hover = 0;
+    anim_show_begin(&a->anim);
     a->dirty = 1;
 }
+
 void window_hide(App *a)
+{
+    if (!a->visible) return;
+    if (anim_trans_kind(&a->anim) == ANIM_ACT_QUIT) return;
+    trans_clear_notify(a);
+    a->hover = 0;
+    anim_hide_begin(&a->anim);
+    a->dirty = 1;
+}
+
+void window_hide_now(App *a)
 {
     a->visible = 0; a->hover = 0; a->anim.expanded = 0; a->dirty = 1;
     ShowWindow(a->hwnd, SW_HIDE);
+}
+
+void window_quit(App *a)
+{
+    if (anim_trans_kind(&a->anim) == ANIM_ACT_QUIT) return;
+    if (!a->visible) { PostQuitMessage(0); return; }
+    trans_clear_notify(a);
+    a->hover = 0;
+    anim_quit_begin(&a->anim);
+    a->dirty = 1;
+}
+
+void window_toggle(App *a)
+{
+    if (!a->visible || anim_trans_kind(&a->anim) == ANIM_ACT_HIDE)
+        window_show(a);
+    else
+        window_hide(a);
 }
 
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -262,19 +305,16 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         /* 不在岛上弹任何菜单； 交给 DefWindowProc 走默认，不拦截桌面右键。 */
         return 0;
     case WM_HOTKEY:
-        if (wp == HOTKEY_ID) {
-            if (a->visible) window_hide(a);
-            else {
-                a->visible = 1;
-                ShowWindow(hwnd, SW_SHOWNA);
-                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                a->dirty = 1;
-            }
-        }
+        if (wp == HOTKEY_ID) window_toggle(a);
         return 0;
     case WM_APP_SHOW:
         window_show(a);
+        return 0;
+    case WM_APP_QUIT:
+        window_quit(a);
+        return 0;
+    case WM_CLOSE:
+        window_quit(a);
         return 0;
     case WM_DESTROY:
         KillTimer(hwnd, IDT_COUNTDOWN);

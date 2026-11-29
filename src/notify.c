@@ -49,6 +49,7 @@ HICON notify_icon_from_file(const WCHAR *path)
 /* 弹出：保存现场 → 覆盖尺寸档为中卡片 → 强制显示与展开 → 播一声音效。 不写盘、不排队； */
 static void notify_begin(Notify *n, App *a, DWORD ms)
 {
+    if (!a->anim.introDone) return;
     if (n->active) n->replaced++;
     n->savedView = a->ui.view;
     n->savedMode = a->ui.mode;

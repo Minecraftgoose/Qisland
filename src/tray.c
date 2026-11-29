@@ -80,11 +80,10 @@ static void tray_menu(App *a)
 
         switch (cmd) {
         case TRAY_MENU_SHOW:
-            if (a->visible) window_hide(a);
-            else            window_show(a);
+            window_toggle(a);
             break;
         case TRAY_MENU_EXIT:
-            PostQuitMessage(0);          /* 走 main.c cleanup，托盘会 NIM_DELETE */
+            window_quit(a);              /* 收尾后 PostQuitMessage 走 cleanup */
             break;
         }
     }

@@ -264,6 +264,7 @@
 #define IDT_COUNTDOWN   2
 #define HOTKEY_ID       1
 #define WM_APP_SHOW     (WM_APP + 1)
+#define WM_APP_QUIT     (WM_APP + 6)
 
 #define WM_APP_TRAY       (WM_APP + 3)
 #define TRAY_UID          1

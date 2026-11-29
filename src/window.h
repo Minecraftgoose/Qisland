@@ -8,6 +8,9 @@ int  window_init(App *a);
 void window_shutdown(App *a);
 void window_show(App *a);
 void window_hide(App *a);
+void window_hide_now(App *a);
+void window_quit(App *a);
+void window_toggle(App *a);
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
 int  window_text_cursor(const App *a, int cx, int cy);

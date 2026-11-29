@@ -60,9 +60,9 @@ static void glow_px(Canvas *c, double cx, double cy, double rad,
     int x0, y0, x1, y1, x, y;
     if (a <= 0.002 || rad < 0.5) return;
     x0 = qs_iclamp((int)floor(cx - rad - 1.0), 0, c->W);
-    y0 = qs_iclamp((int)floor(cy - rad - 1.0), 0, c->H);
+    y0 = qs_iclamp((int)floor(cy - rad - 1.0), -c->padY, c->H);
     x1 = qs_iclamp((int)ceil(cx + rad + 1.0), 0, c->W);
-    y1 = qs_iclamp((int)ceil(cy + rad + 1.0), 0, c->H);
+    y1 = qs_iclamp((int)ceil(cy + rad + 1.0), -c->padY, c->H);
     for (y = y0; y < y1; y++) {
         for (x = x0; x < x1; x++) {
             double dx = (double)x + 0.5 - cx;
@@ -96,7 +96,7 @@ static double intro_glow_amp(const Anim *a)
 static void intro_glow(Canvas *c, double w, double h, double r,
                        double u, double amp)
 {
-    double sx, cx, cy, hw, hh, rr, gp, gin, soft;
+    double sx, cx, cy, hw, hh, rr, gp, gin;
     int x0, y0, x1, y1, x, y;
     sx = ((double)c->W - w * u) * 0.5;
     cx = sx + w * u * 0.5;
@@ -107,17 +107,15 @@ static void intro_glow(Canvas *c, double w, double h, double r,
     if (rr > hh) rr = hh;
     gp = INTRO_GLOW_PX * u;
     gin = INTRO_GLOW_IN * u;
-    soft = INTRO_GLOW_TOP_SOFT;
-    if (soft < 0.05) soft = 0.05;
     x0 = qs_iclamp((int)floor(sx - gp - 2.0), 0, c->W);
-    y0 = 0;
+    y0 = -c->padY;
     x1 = qs_iclamp((int)ceil(sx + w * u + gp + 2.0), 0, c->W);
     y1 = qs_iclamp((int)ceil(h * u + gp + 2.0), 0, c->H);
     for (y = y0; y < y1; y++) {
         for (x = x0; x < x1; x++) {
             double d = canvas_sd_roundbox((double)x + 0.5, (double)y + 0.5,
                                           cx, cy, hw, hh, rr);
-            double q, s, up, w;
+            double q, s;
             if (d >= 0.0) {
                 if (d >= gp) continue;
                 q = 1.0 - d / gp;
@@ -127,15 +125,6 @@ static void intro_glow(Canvas *c, double w, double h, double r,
                 q = 1.0 + d / gin;
                 s = amp * q * q * 0.32;
             }
-            /* 越朝上越淡，左右与下方的光平滑收进顶部 */
-            up = (cy - ((double)y + 0.5)) / (gp * soft);
-            w = 1.0;
-            if (up > 0.0) {
-                if (up > 1.0) up = 1.0;
-                w = 1.0 - up;
-                w = w * w * (3.0 - 2.0 * w);
-            }
-            s *= w;
             if (s > 0.002)
                 canvas_write_px(c, x, y, INTRO_GLOW_CR, INTRO_GLOW_CG,
                                 INTRO_GLOW_CB, s);
@@ -148,12 +137,13 @@ static void intro_particles(Canvas *c, const Anim *a, double u,
                             double w, double h)
 {
     const double TAU = 6.28318530717958647692;
-    double cx, cy, hw, hh, ox, oy, t;
+    double cx, cy, hw, hh, ox, oy, padLog, t;
     int i, j;
     cx = (double)c->W * 0.5;
     cy = h * u * 0.5;
+    padLog = (double)c->padY / u;
     ox = cx;
-    oy = (double)c->H * 0.5;
+    oy = ((double)c->H - padLog) * 0.5;
     hw = w * u * 0.5;
     hh = h * u * 0.5;
     t = a->intro;
@@ -163,7 +153,8 @@ static void intro_particles(Canvas *c, const Anim *a, double u,
         double tx = 1e9, ty = 1e9, tmax;
         double sx, sy, ex, ey, delay, p, e, px, py, env, len, nx, ny, a0;
         if (fabs(dx) > 1e-6) tx = ox / fabs(dx);
-        if (fabs(dy) > 1e-6) ty = oy / fabs(dy);
+        if (fabs(dy) > 1e-6)
+            ty = ((dy > 0.0) ? ((double)c->H - oy) : (oy + padLog)) / fabs(dy);
         tmax = (tx < ty) ? tx : ty;
         if (tmax < 1.0) tmax = 1.0;
         sx = ox + dx * tmax * INTRO_SPREAD;
@@ -235,12 +226,15 @@ void anim_init_sizes(Anim *a, int scrW, int scrH, double u,
     a->hugeH = halfH - 2.0 * HUGE_GAP;
     if (a->hugeW < BIG_W * 1.20) a->hugeW = BIG_W * 1.20;
     if (a->hugeH < BIG_H * 1.20) a->hugeH = BIG_H * 1.20;
+    if (a->hugeW > HUGE_MAX_W) a->hugeW = HUGE_MAX_W;
+    if (a->hugeH > HUGE_MAX_H) a->hugeH = HUGE_MAX_H;
 
     W = (int)((a->hugeW * OVERSHOOT + 2.0 * PAD) * u + 0.5);
     H = (int)((a->hugeH * OVERSHOOT + 2.0 * PAD) * u + 0.5);
     {
         int maxW = scrW - 4;
-        int maxH = scrH - (int)(TOP_GAP * u) - 4;
+        int maxH = scrH - (int)(TOP_GAP * u) - 4
+                 - (int)(GLOW_PAD_LOG * u + 0.5);
         if (W > maxW) W = maxW;
         if (H > maxH) H = maxH;
     }

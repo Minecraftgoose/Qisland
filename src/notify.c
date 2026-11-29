@@ -228,7 +228,7 @@ void notify_draw(Notify *n, App *a, double W, double H, double k)
 
     /* 图标直接落在卡片底色上：不画任何圆形容器 / 灰白圆底。 用户明确要求「图标底下不要加那个灰白的圆」。 */
     if (n->faIcon && font_fa_ok(f)) {
-        int fpx = qs_iclamp((int)(iconH * 0.86), 18, 64);
+        int fpx = qs_iclamp((int)(iconH * 0.86), QS_PX(18), QS_PX(64));
         font_draw_icon(f, c, n->faIcon, fpx,
                        iconX + iconW * 0.5, iconY + iconH * 0.5, 1,
                        INK_R, INK_G, INK_B, k);
@@ -241,8 +241,8 @@ void notify_draw(Notify *n, App *a, double W, double H, double k)
     /* 右侧文本区：程序名（大）/ 详细信息（小灰）。 右端 = TEXT_X + TEXT_W = 0.905W，正好避开右上角 xmark。 */
     tx = L + W * NOTIFY_TEXT_X;
     tw = W * NOTIFY_TEXT_W;
-    pxName = qs_iclamp((int)(H * 0.175), 16, 28);
-    pxDetail = qs_iclamp((int)(H * 0.125), 12, 20);
+    pxName = qs_iclamp((int)(H * 0.175), QS_PX(16), QS_PX(28));
+    pxDetail = qs_iclamp((int)(H * 0.125), QS_PX(12), QS_PX(20));
     cy1 = H * 0.38;
     cy2 = H * 0.70;
 
@@ -281,7 +281,7 @@ void notify_draw(Notify *n, App *a, double W, double H, double k)
     /* 右上角关闭：仅图标，无文字； 点它 dismiss */
     {
         double cx = L + W * 0.945, cy = H * 0.22;
-        int cpx = qs_iclamp((int)(H * 0.10), 12, 20);
+        int cpx = qs_iclamp((int)(H * 0.10), QS_PX(12), QS_PX(20));
         font_draw_icon(f, c, FA_XMARK, cpx, cx, cy, 1,
                        DIM_R, DIM_G, DIM_B, k * 0.75);
     }

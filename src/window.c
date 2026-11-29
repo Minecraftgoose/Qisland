@@ -131,8 +131,9 @@ static void window_apply_dpi(App *a, HWND hwnd, UINT dpi, const RECT *suggested)
     font_init(&a->fonts, nu);
 
     x = suggested ? suggested->left : (a->scrW - W) / 2;
-    y = suggested ? suggested->top  : (int)(TOP_GAP * nu + 0.5);
-    SetWindowPos(hwnd, NULL, x, y, W, H, SWP_NOZORDER | SWP_NOACTIVATE);
+    y = suggested ? suggested->top : (int)(TOP_GAP * nu + 0.5);
+    SetWindowPos(hwnd, NULL, x, y, W, H + a->canvas.padY,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 
     anim_geometry(&a->anim, &gw, &gh, &gr);
     ui_layout(a, gw * a->u, gh * a->u);   /* 命中表与画布一起刷新 */
@@ -189,6 +190,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (LOWORD(lp) != HTCLIENT) break;
         if (!GetCursorPos(&p)) break;
         ScreenToClient(hwnd, &p);
+        p.y -= a->canvas.padY;
         hand = window_link_cursor(a, p.x, p.y);
         ibeam = window_text_cursor(a, p.x, p.y);
         SetCursor(hand ? window_hand_cursor_handle()
@@ -201,6 +203,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         sp.x = GET_X_LPARAM(lp);
         sp.y = GET_Y_LPARAM(lp);
         ScreenToClient(hwnd, &sp);
+        sp.y -= a->canvas.padY;
         /* 悬停气泡会写到主形状之外的透明区。 加目标态几何判定， 让形状外的气泡像素一律 HTTRANSPARENT，不吞桌面点击； */
         inShape = anim_inside_target(&a->anim, a->ui.view, a->u,
                                      a->canvas.W, 0.0, sp.x, sp.y);
@@ -321,7 +324,7 @@ int window_init(App *a)
     a->hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
                               WS_EX_NOACTIVATE,
                               WND_CLASS, APP_NAME, WS_POPUP | WS_VISIBLE,
-                              posX, posY, a->winW, a->winH,
+                              posX, posY, a->winW, a->winH + a->canvas.padY,
                               NULL, NULL, a->inst, NULL);
     if (!a->hwnd) return 0;
     SetWindowLongPtrW(a->hwnd, GWLP_USERDATA, (LONG_PTR)a);

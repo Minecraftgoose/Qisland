@@ -346,10 +346,10 @@ void perf_draw(Perf *p, App *a, double W, double H, double k)
     double hx  = L + W * 0.615, hx1 = L + W * 0.972;
     double maxW = hx1 - hx;
     /* 用户要求「font size 放大一点」：环心数字 / 环下标签 / 页标题 / 硬件信息四档一起抬一档，clamp 上限同步放宽。 */
-    int ringPx = qs_iclamp((int)(rad * 0.70), 14, 32);
-    int labelPx = qs_iclamp((int)(H * 0.108), 12, 21);
-    int titlePx = qs_iclamp((int)(H * 0.128), 14, 26);
-    int hwPx = qs_iclamp((int)(H * 0.112), 12, 22);
+    int ringPx = qs_iclamp((int)(rad * 0.70), QS_PX(14), QS_PX(32));
+    int labelPx = qs_iclamp((int)(H * 0.108), QS_PX(12), QS_PX(21));
+    int titlePx = qs_iclamp((int)(H * 0.128), QS_PX(14), QS_PX(26));
+    int hwPx = qs_iclamp((int)(H * 0.112), QS_PX(12), QS_PX(22));
     static const WCHAR *labels[3] = { L"CPU", L"内存", L"磁盘" };
     double vals[3];
     WCHAR num[16];

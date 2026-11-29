@@ -185,8 +185,8 @@ static void compute(App *a, double W, double H, Boxes *b)
     /* 设置页：与 date/clip/note 一样用目标态标称尺寸，动画期间不重排。 */
     settings_boxes(W0, H0, L0, &b->set);
 
-    b->iconPx  = qs_iclamp((int)(H0 * 0.17), 16, 52);
-    b->numPx   = qs_iclamp((int)(H0 * 0.28), 22, 64);
+    b->iconPx  = qs_iclamp((int)(H0 * 0.17), QS_PX(16), QS_PX(52));
+    b->numPx   = qs_iclamp((int)(H0 * 0.28), QS_PX(22), QS_PX(64));
     b->titlePx = qs_iclamp((int)(H0 * TITLE_PX_RATIO), TITLE_PX_MIN, TITLE_PX_MAX);
 }
 
@@ -274,7 +274,7 @@ static void slider(App *a, DBox b, unsigned cp, double val,
     v = qs_clamp(val, 0.0, 1.0);
     ib = (DBox){ b.x, b.y, iconW, b.h };
 
-    icon(a, cp, qs_iclamp((int)(b.h * 0.62), 12, 34), ib,
+    icon(a, cp, qs_iclamp((int)(b.h * 0.62), QS_PX(12), QS_PX(34)), ib,
          cr, cg, cb, k);
     canvas_round(c, x0, y, w, th, th * 0.5,
                  TRACK_R, TRACK_G, TRACK_B, k);
@@ -500,7 +500,7 @@ void ui_draw(App *a, double W, double H, double k)
         cb.w = b.clip.w; cb.h = b.clip.h;
         clip_draw(&a->clip, a, cb, k);
         if (clip_count(&a->clip) > 0)
-            icon(a, FA_TRASH_CAN, qs_iclamp((int)(b.titlePx * 0.55), 14, 26),
+            icon(a, FA_TRASH_CAN, qs_iclamp((int)(b.titlePx * 0.55), QS_PX(14), QS_PX(26)),
                  b.clipClear, DIM_R, DIM_G, DIM_B, k * 0.72);
         return;
     }
@@ -605,11 +605,11 @@ void ui_draw(App *a, double W, double H, double k)
     /* 启动 / 重置图标：只属于倒计时读数，滑块模式不绘制也不注册命中。 */
     if (u->mode == 0) {
         icon(a, cd->running ? FA_PAUSE : FA_PLAY,
-             qs_iclamp((int)(b.iconPx * 0.9), 14, 44), b.play,
+             qs_iclamp((int)(b.iconPx * 0.9), QS_PX(14), QS_PX(44)), b.play,
              cd->running ? ACCENT_R : INK_R,
              cd->running ? ACCENT_G : INK_G,
              cd->running ? ACCENT_B : INK_B, k);
-        icon(a, FA_RESET, qs_iclamp((int)(b.iconPx * 0.9), 14, 44), b.reset,
+        icon(a, FA_RESET, qs_iclamp((int)(b.iconPx * 0.9), QS_PX(14), QS_PX(44)), b.reset,
              DIM_R, DIM_G, DIM_B, k);
     }
 }
@@ -846,6 +846,7 @@ static void wheel_core(App *a, int delta, int horiz)
     if (notify_active(&a->notify)) { a->wheelAccum = 0; return; }
     c = p;
     ScreenToClient(a->hwnd, &c);
+    c.y -= a->canvas.padY;
 
     /* ① 卡片最左侧竖条：仅竖向阶段存在。 横向组时 wheelRect 是 (0,0,0,0)， 这里必然不命中，左侧滚轮彻底不切卡片（内容页则继续滚自己的列表）。 */
     if (in_rect(&a->ui.wheelRect, c)) {
@@ -979,6 +980,7 @@ void ui_poll(App *a)
     if (!GetCursorPos(&pt)) return;
     c = pt;
     ScreenToClient(a->hwnd, &c);
+    c.y -= a->canvas.padY;
 
     if (a->note.editing && a->ui.view != NOTE_VIEW) input_end(a);
     over = anim_inside_target(&a->anim, a->ui.view, a->u, a->canvas.W,

@@ -197,11 +197,14 @@ static int face_available(FontSet *f, const WCHAR *face)
     return ok;
 }
 
+double g_ui_u = 1.0;
+
 int font_init(FontSet *f, double u)
 {
     static const WCHAR *cands[2] = { FA_FACE_NAMEID1, FA_FACE_TYPO };
     ZeroMemory(f, sizeof(*f));
     f->u = u;
+    g_ui_u = u;
 
     if (!make_dib(FONT_TMP_W, FONT_TMP_H, &f->tmpDC, &f->tmpBmp, &f->tmpBits))
         return 0;

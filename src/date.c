@@ -177,15 +177,15 @@ void date_draw(FontSet *f, Canvas *c, double W, double H, double k)
     sepX   = L + W * DATE_SEP_X;
     rightX = L + W * DATE_RIGHT_X;
 
-    clockPx    = qs_iclamp((int)(H * DATE_CLOCK_PX     + 0.5), 22, 52);
-    gregPx     = qs_iclamp((int)(H * DATE_GREG_PX      + 0.5), 12, 26);
-    smallPx    = qs_iclamp((int)(H * DATE_SMALL_PX     + 0.5), 11, 20);
+    clockPx    = qs_iclamp((int)(H * DATE_CLOCK_PX     + 0.5), QS_PX(22), QS_PX(52));
+    gregPx     = qs_iclamp((int)(H * DATE_GREG_PX      + 0.5), QS_PX(12), QS_PX(26));
+    smallPx    = qs_iclamp((int)(H * DATE_SMALL_PX     + 0.5), QS_PX(11), QS_PX(20));
     weekPx     = smallPx - 3; if (weekPx < 10) weekPx = 10;
-    lunarPx    = qs_iclamp((int)(H * DATE_LUNAR_PX      + 0.5), 12, 24);
-    lunarBigPx = qs_iclamp((int)(H * DATE_LUNAR_BIG_PX  + 0.5), 14, 28);
-    termPx     = qs_iclamp((int)(H * DATE_TERM_PX       + 0.5), 13, 26);
-    festivalPx = qs_iclamp((int)(H * DATE_FESTIVAL_PX   + 0.5), 14, 28);
-    yijiPx     = qs_iclamp((int)(H * DATE_YIJI_PX       + 0.5), 12, 22);
+    lunarPx    = qs_iclamp((int)(H * DATE_LUNAR_PX      + 0.5), QS_PX(12), QS_PX(24));
+    lunarBigPx = qs_iclamp((int)(H * DATE_LUNAR_BIG_PX  + 0.5), QS_PX(14), QS_PX(28));
+    termPx     = qs_iclamp((int)(H * DATE_TERM_PX       + 0.5), QS_PX(13), QS_PX(26));
+    festivalPx = qs_iclamp((int)(H * DATE_FESTIVAL_PX   + 0.5), QS_PX(14), QS_PX(28));
+    yijiPx     = qs_iclamp((int)(H * DATE_YIJI_PX       + 0.5), QS_PX(12), QS_PX(22));
 
     live = lunar_get(st.wYear, st.wMonth, st.wDay, &li);
 

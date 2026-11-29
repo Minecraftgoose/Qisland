@@ -459,7 +459,7 @@ void clip_draw(Clip *c, App *a, ClipBox box, double k)
         double icx = centerX, icy = ty + c->lineH * 0.5;
         if (font_fa_ok(&a->fonts))
             font_draw_icon(&a->fonts, cv, FA_CLIPBOARD,
-                           qs_iclamp((int)(c->px * 0.9), 16, 26), icx, icy, 1,
+                           qs_iclamp((int)(c->px * 0.9), QS_PX(16), QS_PX(26)), icx, icy, 1,
                            DIM_R, DIM_G, DIM_B, k * 0.42);
         else
             canvas_disc(cv, icx, icy, 4.0, DIM_R, DIM_G, DIM_B, k * 0.42);
@@ -488,7 +488,7 @@ void clip_draw(Clip *c, App *a, ClipBox box, double k)
                            k * (lit ? 1.0 : 0.92));
         if (lit && font_fa_ok(&a->fonts)) {
             font_draw_icon(&a->fonts, cv, FA_CHECK,
-                           qs_iclamp((int)(c->px * 0.72), 12, 22),
+                           qs_iclamp((int)(c->px * 0.72), QS_PX(12), QS_PX(22)),
                            box.x + box.w - CLIP_PAD - CLIP_CHECK_W * 0.5,
                            yy + c->lineH * 0.5, 1,
                            ACCENT_R, ACCENT_G, ACCENT_B, k * 0.85);

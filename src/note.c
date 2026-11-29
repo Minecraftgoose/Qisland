@@ -588,7 +588,7 @@ void note_draw(Note *n, App *a, NoteBox box, double k)
         double icx = centerX, icy = ty + n->lineH * 0.5;
         if (font_fa_ok(&a->fonts))
             font_draw_icon(&a->fonts, c, FA_PENCIL,
-                           qs_iclamp((int)(n->px * 0.68), 14, 20), icx, icy, 1,
+                           qs_iclamp((int)(n->px * 0.68), QS_PX(14), QS_PX(20)), icx, icy, 1,
                            DIM_R, DIM_G, DIM_B, k * 0.42);
         else
             canvas_disc(c, icx, icy, 3.0, DIM_R, DIM_G, DIM_B, k * 0.42);

@@ -34,8 +34,10 @@ int canvas_init(Canvas *c, int W, int H, double u, int ss)
 {
     ZeroMemory(c, sizeof(*c));
     c->W = W; c->H = H; c->u = u; c->ss = ss;
-    if (!make_dib(W, H, &c->outDC, &c->outBmp, &c->outBits)) return 0;
-    if (!make_dib(W, H, &c->txtDC, &c->txtBmp, &c->txtBits)) return 0;
+    c->padY = (int)(GLOW_PAD_LOG * u + 0.5);
+    c->dibH = H + c->padY;
+    if (!make_dib(W, c->dibH, &c->outDC, &c->outBmp, &c->outBits)) return 0;
+    if (!make_dib(W, c->dibH, &c->txtDC, &c->txtBmp, &c->txtBits)) return 0;
     canvas_reset_clip(c);
     return 1;
 }
@@ -43,16 +45,16 @@ int canvas_init(Canvas *c, int W, int H, double u, int ss)
 void canvas_reset_clip(Canvas *c)
 {
     if (!c) return;
-    c->clipX0 = 0; c->clipY0 = 0; c->clipX1 = c->W; c->clipY1 = c->H;
+    c->clipX0 = 0; c->clipY0 = -c->padY; c->clipX1 = c->W; c->clipY1 = c->H;
 }
 
 void canvas_set_clip(Canvas *c, int x0, int y0, int x1, int y1)
 {
     if (!c) return;
     c->clipX0 = qs_iclamp(x0, 0, c->W);
-    c->clipY0 = qs_iclamp(y0, 0, c->H);
+    c->clipY0 = qs_iclamp(y0, -c->padY, c->H);
     c->clipX1 = qs_iclamp(x1, 0, c->W);
-    c->clipY1 = qs_iclamp(y1, 0, c->H);
+    c->clipY1 = qs_iclamp(y1, -c->padY, c->H);
     if (c->clipX1 < c->clipX0) c->clipX1 = c->clipX0;
     if (c->clipY1 < c->clipY0) c->clipY1 = c->clipY0;
 }
@@ -95,9 +97,9 @@ void canvas_shape(Canvas *c, double w, double h, double r)
     int x0, y0, x1, y1, x, y;
 
     if (rr > hh) rr = hh;
-    memset(dst, 0, (size_t)W * (size_t)H * 4);
+    memset(dst, 0, (size_t)W * (size_t)c->dibH * 4);
     x0 = qs_iclamp((int)floor(sx - soft - 2.0), 0, W);
-    y0 = qs_iclamp((int)floor(-soft - 2.0), 0, H);
+    y0 = qs_iclamp((int)floor(-soft - 2.0), -c->padY, H);
     x1 = qs_iclamp((int)ceil(sx + sw + soft + 2.0), 0, W);
     y1 = qs_iclamp((int)ceil(sh + soft + 2.0), 0, H);
 
@@ -123,7 +125,7 @@ void canvas_shape(Canvas *c, double w, double h, double r)
             if (cov <= 0.0) continue;
             {
                 int a = (int)(cov * 255.0 + 0.5);
-                unsigned char *o = dst + ((size_t)y * (size_t)W + (size_t)x) * 4;
+                unsigned char *o = dst + ((size_t)(y + c->padY) * (size_t)W + (size_t)x) * 4;
                 if (a > 255) a = 255;
                 o[0] = (unsigned char)(CB_B * a / 255);
                 o[1] = (unsigned char)(CB_G * a / 255);
@@ -141,11 +143,11 @@ void canvas_blend_px(Canvas *c, int x, int y,
     int da;
     double base[3], src[3], t;
     int i;
-    if (!c->outBits || k <= 0.0 || x < 0 || y < 0 || x >= c->W || y >= c->H) return;
+    if (!c->outBits || k <= 0.0 || x < 0 || y < -c->padY || x >= c->W || y >= c->H) return;
     if (x < c->clipX0 || x >= c->clipX1 ||
         y < c->clipY0 || y >= c->clipY1) return;
     if (k > 1.0) k = 1.0;
-    o = (unsigned char *)c->outBits + ((size_t)y * (size_t)c->W + (size_t)x) * 4;
+    o = (unsigned char *)c->outBits + ((size_t)(y + c->padY) * (size_t)c->W + (size_t)x) * 4;
     da = o[3];
     if (da <= 0) return;
     t = k;
@@ -163,12 +165,12 @@ void canvas_write_px(Canvas *c, int x, int y,
     unsigned char *o;
     double da, oa, src[3];
     int i;
-    if (!c->outBits || a <= 0.0 || x < 0 || y < 0 ||
+    if (!c->outBits || a <= 0.0 || x < 0 || y < -c->padY ||
         x >= c->W || y >= c->H) return;
     if (x < c->clipX0 || x >= c->clipX1 ||
         y < c->clipY0 || y >= c->clipY1) return;
     if (a > 1.0) a = 1.0;
-    o = (unsigned char *)c->outBits + ((size_t)y * (size_t)c->W + (size_t)x) * 4;
+    o = (unsigned char *)c->outBits + ((size_t)(y + c->padY) * (size_t)c->W + (size_t)x) * 4;
     da = (double)o[3] / 255.0;
     oa = a + da * (1.0 - a);
     src[0] = (double)cb; src[1] = (double)cg; src[2] = (double)cr;
@@ -185,7 +187,7 @@ void canvas_round_alpha(Canvas *c, double x, double y, double w, double h,
     double cx = x + w * 0.5, cy = y + h * 0.5, hw = w * 0.5, hh = h * 0.5;
     double soft = 1.2;
     int x0 = qs_iclamp((int)floor(x - 2), 0, c->W);
-    int y0 = qs_iclamp((int)floor(y - 2), 0, c->H);
+    int y0 = qs_iclamp((int)floor(y - 2), -c->padY, c->H);
     int x1 = qs_iclamp((int)ceil(x + w + 2), 0, c->W);
     int y1 = qs_iclamp((int)ceil(y + h + 2), 0, c->H);
     if (r > hh) r = hh;
@@ -204,7 +206,7 @@ void canvas_round_alpha(Canvas *c, double x, double y, double w, double h,
 void canvas_tri(Canvas *c, double cx, double yTop, double halfW, double h,
                 int dir, int cr, int cg, int cb, double a)
 {
-    int y0 = qs_iclamp((int)floor(yTop) - 1, 0, c->H);
+    int y0 = qs_iclamp((int)floor(yTop) - 1, -c->padY, c->H);
     int y1 = qs_iclamp((int)ceil(yTop + h) + 1, 0, c->H);
     if (h <= 0.0 || halfW <= 0.0) return;
     for (int yy = y0; yy < y1; yy++) {
@@ -235,7 +237,7 @@ void canvas_round(Canvas *c, double x, double y, double w, double h, double r,
     double cx = x + w * 0.5, cy = y + h * 0.5, hw = w * 0.5, hh = h * 0.5;
     double soft = 1.2;
     int x0 = qs_iclamp((int)floor(x - 2), 0, c->W);
-    int y0 = qs_iclamp((int)floor(y - 2), 0, c->H);
+    int y0 = qs_iclamp((int)floor(y - 2), -c->padY, c->H);
     int x1 = qs_iclamp((int)ceil(x + w + 2), 0, c->W);
     int y1 = qs_iclamp((int)ceil(y + h + 2), 0, c->H);
     if (r > hh) r = hh;
@@ -254,7 +256,7 @@ void canvas_frame(Canvas *c, double x, double y, double w, double h, double r,
 {
     double cx = x + w * 0.5, cy = y + h * 0.5, soft = 1.1;
     int x0 = qs_iclamp((int)floor(x - 2), 0, c->W);
-    int y0 = qs_iclamp((int)floor(y - 2), 0, c->H);
+    int y0 = qs_iclamp((int)floor(y - 2), -c->padY, c->H);
     int x1 = qs_iclamp((int)ceil(x + w + 2), 0, c->W);
     int y1 = qs_iclamp((int)ceil(y + h + 2), 0, c->H);
     double ir = r > th ? r - th : 0.5;
@@ -274,7 +276,7 @@ void canvas_disc(Canvas *c, double cx, double cy, double rad,
                  int cr, int cg, int cb, double k)
 {
     int x0 = qs_iclamp((int)floor(cx - rad - 2), 0, c->W);
-    int y0 = qs_iclamp((int)floor(cy - rad - 2), 0, c->H);
+    int y0 = qs_iclamp((int)floor(cy - rad - 2), -c->padY, c->H);
     int x1 = qs_iclamp((int)ceil(cx + rad + 2), 0, c->W);
     int y1 = qs_iclamp((int)ceil(cy + rad + 2), 0, c->H);
     for (int y = y0; y < y1; y++)
@@ -291,7 +293,7 @@ void canvas_line(Canvas *c, double ax, double ay, double bx, double by, double t
 {
     double vx = bx - ax, vy = by - ay, len2 = vx * vx + vy * vy;
     int x0 = qs_iclamp((int)floor((ax < bx ? ax : bx) - th - 2), 0, c->W);
-    int y0 = qs_iclamp((int)floor((ay < by ? ay : by) - th - 2), 0, c->H);
+    int y0 = qs_iclamp((int)floor((ay < by ? ay : by) - th - 2), -c->padY, c->H);
     int x1 = qs_iclamp((int)ceil((ax > bx ? ax : bx) + th + 2), 0, c->W);
     int y1 = qs_iclamp((int)ceil((ay > by ? ay : by) + th + 2), 0, c->H);
     if (len2 < 0.0001) return;
@@ -309,16 +311,16 @@ void canvas_line(Canvas *c, double ax, double ay, double bx, double by, double t
 int canvas_alpha_at(const Canvas *c, int x, int y)
 {
     const unsigned char *p;
-    if (!c->outBits || x < 0 || y < 0 || x >= c->W || y >= c->H) return 0;
+    if (!c->outBits || x < 0 || y < -c->padY || x >= c->W || y >= c->H) return 0;
     p = (const unsigned char *)c->outBits
-      + ((size_t)y * (size_t)c->W + (size_t)x) * 4;
+      + ((size_t)(y + c->padY) * (size_t)c->W + (size_t)x) * 4;
     return p[3];
 }
 
 void canvas_present(Canvas *c, HWND hwnd)
 {
     POINT pt = {0, 0};
-    SIZE sz = { c->W, c->H };
+    SIZE sz = { c->W, c->dibH };
     BLENDFUNCTION bf;
     bf.BlendOp = AC_SRC_OVER;
     bf.BlendFlags = 0;
@@ -329,7 +331,7 @@ void canvas_present(Canvas *c, HWND hwnd)
 
 void canvas_dump_bmp(Canvas *c, const char *path)
 {
-    int w = c->W, h = c->H, row = (w * 3 + 3) & ~3;
+    int w = c->W, h = c->dibH, row = (w * 3 + 3) & ~3;
     BITMAPFILEHEADER fh;
     BITMAPINFOHEADER ih;
     FILE *f;

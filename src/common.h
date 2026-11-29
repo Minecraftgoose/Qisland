@@ -41,4 +41,8 @@ int    qs_iclamp(int v, int a, int b);
 void   qs_clock_w(WCHAR *out, size_t cap);
 void   qs_clock_a(char *out, size_t cap);
 
+/* 字号上下限按逻辑像素给出，输出设备像素 */
+extern double g_ui_u;
+#define QS_PX(v)  ((int)((double)(v) * g_ui_u + 0.5))
+
 #endif /* QISLAND_COMMON_H */

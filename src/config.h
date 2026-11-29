@@ -19,8 +19,8 @@
 #define CLOCK_PAD       24.0
 
 #define TITLE_PX_RATIO  0.18
-#define TITLE_PX_MIN    18
-#define TITLE_PX_MAX    34
+#define TITLE_PX_MIN    QS_PX(18)
+#define TITLE_PX_MAX    QS_PX(34)
 #define CD_ISLAND_PX    18.0              /* 胶囊右侧剩余倒计时的字号 */
 
 
@@ -46,6 +46,8 @@
 #define BIG_R           20.0
 #define HUGE_R          28.0
 #define HUGE_GAP        24.0
+#define HUGE_MAX_W      1000.0     /* 大屏卡片的逻辑尺寸上限 */
+#define HUGE_MAX_H      560.0
 #define PAD             12.0
 #define OVERSHOOT       1.10
 #define TOP_GAP         10.0
@@ -81,13 +83,13 @@
 #define INTRO_DOT_DELAY  0.10        /* 各光点到达时间的错峰幅度 */
 #define INTRO_SPREAD     1.02        /* 起点相对画布边界的外扩系数 */
 
-/* 胶囊外缘柔光 */
+/* 胶囊外缘柔光，上下左右整圈 */
 #define INTRO_GLOW_PX    22.0        /* 外发光半径，逻辑像素 */
+#define GLOW_PAD_LOG     (INTRO_GLOW_PX + 4.0)  /* 画布顶部留白，容纳上缘光晕 */
 #define INTRO_GLOW_IN    3.0         /* 内缘高光宽度，逻辑像素 */
 #define INTRO_GLOW_PEAK  0.62        /* 脉冲峰值时刻 */
 #define INTRO_GLOW_MAX   0.58        /* 峰值强度 */
 #define INTRO_GLOW_IDLE  0.13        /* 落定后岛态常驻强度 */
-#define INTRO_GLOW_TOP_SOFT 1.0      /* 上方渐隐范围，越大左右收到顶部越柔 */
 #define INTRO_GLOW_CR    170         /* 光晕颜色 */
 #define INTRO_GLOW_CG    210
 #define INTRO_GLOW_CB    255
@@ -165,8 +167,8 @@
 #define NOTE_PAD        7.0
 #define NOTE_SCROLL_W   5.0
 #define NOTE_FONT_RATIO 0.252
-#define NOTE_FONT_MIN   22
-#define NOTE_FONT_MAX   30
+#define NOTE_FONT_MIN   QS_PX(22)
+#define NOTE_FONT_MAX   QS_PX(30)
 #define NOTE_LINE_GAP   1.28              /* 行高 / 字号 */
 #define NOTE_SCROLL_STEP 1                /* 滚轮一格滚动行数 */
 #define NOTE_THUMB_R    150               /* 圆头短滑块 */
@@ -183,8 +185,8 @@
 #define CLIP_SCROLL_W   8.0               /* 右缘滚动指示预留宽度 */
 #define CLIP_CHECK_W    28.0
 #define CLIP_FONT_RATIO 0.145
-#define CLIP_FONT_MIN   18
-#define CLIP_FONT_MAX   26
+#define CLIP_FONT_MIN   QS_PX(18)
+#define CLIP_FONT_MAX   QS_PX(26)
 #define CLIP_LINE_GAP   1.48              /* 行高 / 字号 */
 #define CLIP_SCROLL_STEP 1                /* 滚轮一格滚动行数 */
 
@@ -304,14 +306,14 @@
 #define SET_SW_DAMP       26.0
 
 #define SET_TAB_PX_RATIO   0.052
-#define SET_TAB_PX_MIN     18
-#define SET_TAB_PX_MAX     30
+#define SET_TAB_PX_MIN     QS_PX(18)
+#define SET_TAB_PX_MAX     QS_PX(30)
 #define SET_GROUP_PX_RATIO 0.048
-#define SET_GROUP_PX_MIN   18
-#define SET_GROUP_PX_MAX   28
+#define SET_GROUP_PX_MIN   QS_PX(18)
+#define SET_GROUP_PX_MAX   QS_PX(28)
 #define SET_ROW_PX_RATIO   0.042
-#define SET_ROW_PX_MIN     16
-#define SET_ROW_PX_MAX     24
+#define SET_ROW_PX_MIN     QS_PX(16)
+#define SET_ROW_PX_MAX     QS_PX(24)
 
 #define SET_ON_R          86
 #define SET_ON_G          186
@@ -328,17 +330,17 @@
 #define ABOUT_BLOCK_GAP     0.036           /* 单列板块之间的 / 卡片高 */
 
 #define ABOUT_NAME_PX       0.072
-#define ABOUT_NAME_PX_MIN   26
-#define ABOUT_NAME_PX_MAX   40
+#define ABOUT_NAME_PX_MIN   QS_PX(26)
+#define ABOUT_NAME_PX_MAX   QS_PX(40)
 #define ABOUT_REPO_PX       0.034
-#define ABOUT_REPO_PX_MIN   14
-#define ABOUT_REPO_PX_MAX   20
+#define ABOUT_REPO_PX_MIN   QS_PX(14)
+#define ABOUT_REPO_PX_MAX   QS_PX(20)
 #define ABOUT_TITLE_PX      0.036           /* 四个板块小标题 */
-#define ABOUT_TITLE_PX_MIN  15
-#define ABOUT_TITLE_PX_MAX  22
+#define ABOUT_TITLE_PX_MIN  QS_PX(15)
+#define ABOUT_TITLE_PX_MAX  QS_PX(22)
 #define ABOUT_CHIP_PX       0.040           /* 胶囊内文字 */
-#define ABOUT_CHIP_PX_MIN   17
-#define ABOUT_CHIP_PX_MAX   24
+#define ABOUT_CHIP_PX_MIN   QS_PX(17)
+#define ABOUT_CHIP_PX_MAX   QS_PX(24)
 
 #define ABOUT_CHIP_BG       0.045           /* 胶囊淡底 / 描边的覆盖率 */
 #define ABOUT_CHIP_BORDER   0.075
@@ -380,17 +382,17 @@
 #define UPD_LINE_GAP        1.55        /* 行高 / 字号 */
 
 #define UPD_TITLE_PX_RATIO  0.044
-#define UPD_TITLE_PX_MIN    17
-#define UPD_TITLE_PX_MAX    26
+#define UPD_TITLE_PX_MIN    QS_PX(17)
+#define UPD_TITLE_PX_MAX    QS_PX(26)
 #define UPD_VER_PX_RATIO    0.076
-#define UPD_VER_PX_MIN      28
-#define UPD_VER_PX_MAX      44
+#define UPD_VER_PX_MIN      QS_PX(28)
+#define UPD_VER_PX_MAX      QS_PX(44)
 #define UPD_BTN_PX_RATIO    0.042
-#define UPD_BTN_PX_MIN      16
-#define UPD_BTN_PX_MAX      24
+#define UPD_BTN_PX_MIN      QS_PX(16)
+#define UPD_BTN_PX_MAX      QS_PX(24)
 #define UPD_TEXT_PX_RATIO   0.030
-#define UPD_TEXT_PX_MIN     13
-#define UPD_TEXT_PX_MAX     18
+#define UPD_TEXT_PX_MIN     QS_PX(13)
+#define UPD_TEXT_PX_MAX     QS_PX(18)
 
 #define UPD_BTN_R           86
 #define UPD_BTN_G           186

@@ -5,7 +5,8 @@
 #include "common.h"
 
 typedef struct {
-    int    W, H;
+    int    W, H;               /* 逻辑画布尺寸，y=0 是胶囊顶边 */
+    int    padY, dibH;         /* 顶部留白与 DIB 总高；DIB 行 = y + padY */
     double u;
     int    ss;
     int    clipX0, clipY0, clipX1, clipY1;

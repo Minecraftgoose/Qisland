@@ -8,8 +8,8 @@
 !define MUI_UNICON  "..\src\qisland.ico"
 
 !define APPNAME      "Qisland"
-!define APPVERSION   "0.3.6.7"
-!define APPVERSION4  "0.3.6.7"
+!define APPVERSION   "0.3.6.8"
+!define APPVERSION4  "0.3.6.8"
 !define UNINSTKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\Qisland"
 !define RUNKEY       "Software\Microsoft\Windows\CurrentVersion\Run"
 !define WNDCLASS     "QislandLayeredClass"
@@ -181,6 +181,7 @@ legacy_done:
   File "${SRCDIR}\LICENSES\MIT-lunar-javascript.txt"
   File "${SRCDIR}\LICENSES\NOTICE-lunar-calendar.txt"
   File "${SRCDIR}\LICENSES\OPPO-Sans-4.0-License-Notice.txt"
+  File "${SRCDIR}\LICENSES\ISC-quirc.txt"
 
   WriteUninstaller "$INSTDIR\uninst.exe"
 

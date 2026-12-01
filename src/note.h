@@ -1,4 +1,4 @@
-/* note.h — 第二个中卡片：便签 */
+/* note.h — 第二个小岛：便签 */
 #ifndef QISLAND_NOTE_H
 #define QISLAND_NOTE_H
 

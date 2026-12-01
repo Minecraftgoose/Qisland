@@ -13,6 +13,7 @@ CI 在组装 NSIS 打包目录时会把本目录全部文件复制进
   Font-Awesome-Free-License.txt     Font Awesome Free License
   OPPO-Sans-4.0-License-Notice.txt  OPPO Sans Fonts License Notice
   NOTICE-lunar-calendar.txt         vendored lunar-calendar 的修改清单 / NOTICE
+  ISC-quirc.txt                     ISC License（quirc 二维码解码库）
   ATTRIBUTION.txt                   本文件
 
 ----------------------------------------------------------------
@@ -63,6 +64,20 @@ Playback: Qisland calls PlaySoundW(SND_FILENAME | SND_ASYNC | SND_NODEFAULT)
          on each notification. A missing file or an unavailable audio device
          is silently ignored, so the notification itself always works.
          No decoder library is bundled.
+
+[6] quirc  —— 屏幕二维码识别（纯 C，ISC）
+Upstream: https://github.com/dlbeer/quirc
+Copyright (C) 2010-2012 Daniel Beer <dlbeer@gmail.com>
+License: ISC (full text in LICENSES/ISC-quirc.txt; SPDX: ISC)
+Files: compiled into Qisland.exe (src/vendor/quirc.c, decode.c,
+       identify.c, version_db.c, quirc.h, quirc_internal.h).
+Modifications: file headers condensed to the project's two-line style
+       and explanatory comments removed; decoding logic is unchanged.
+       The copyright line and the SPDX identifier are kept in every
+       vendored file. No third-party runtime DLL is required.
+Use: screen capture via GDI BitBlt is converted to 8-bit grayscale and
+       passed to quirc, which locates and decodes multiple QR codes in
+       one image. No network access, no camera, no image codec.
 
 ----------------------------------------------------------------
 Both fonts are loaded privately at runtime with AddFontResourceExW

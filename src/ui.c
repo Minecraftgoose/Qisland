@@ -22,6 +22,7 @@
 #include "audio.h"
 #include "window.h"
 #include "memopt.h"
+#include "qrscan.h"
 
 typedef struct { double x, y, w, h; } DBox;
 
@@ -32,6 +33,7 @@ typedef struct {
     DBox title, hint, pageTitle, sVol, sBri, note, hdots;
     DBox clip, clipClear;                 /* 剪贴板历史内容区 / 清空图标 */
     DBox memRing;                         /* 性能页内存圆环：与 perf_draw 同源 */
+    QrsBoxes qrs;                         /* 扫码中岛：绘制与命中同源 */
     double dotsPitch;                     /* 横点间距（= 竖点间距，带密集上限） */
     DBox notify, notifyClose;             /* 即时通知卡片本体 / 右上角关闭 */
     SetBoxes set;                         /* 设置页：绘制与命中同源的稳定几何 */
@@ -46,6 +48,7 @@ static int empty_view(int v) { return cards_draw(v) == DRAW_EMPTY; }
 static int clip_view(int v)  { return cards_draw(v) == DRAW_CLIP; }
 static int date_view(int v)  { return cards_draw(v) == DRAW_DATE; }
 static int settings_view(int v) { return cards_draw(v) == DRAW_SETTINGS; }
+static int qrs_view(int v)      { return cards_draw(v) == DRAW_QRS; }
 
 static int hdots_on(int v)
 {
@@ -53,7 +56,7 @@ static int hdots_on(int v)
            cards_vdot(v) == CARDS_VDOTS - 1;
 }
 
-/* 竖点间距：wheel 区高 = 0.80H，4 个点跨 0.55 → pitch = 0.80H*0.55/3。 横点直接用这个 pitch，超大卡片上钳到上限保持「密集」。 */
+/* 竖点间距：wheel 区高 = 0.80H，4 个点跨 0.55 → pitch = 0.80H*0.55/3。 横点直接用这个 pitch，大岛上钳到上限保持「密集」。 */
 double ui_dots_pitch(double cardH, double u)
 {
     double p = cardH * 0.80 * (HDOTS_P1 - HDOTS_P0) /
@@ -92,6 +95,13 @@ static int hdots_slot(const Boxes *b, int n, int x)
 }
 
 static DBox s2d(SBox s)
+{
+    DBox d;
+    d.x = s.x; d.y = s.y; d.w = s.w; d.h = s.h;
+    return d;
+}
+
+static DBox q2d(QrsBox s)
 {
     DBox d;
     d.x = s.x; d.y = s.y; d.w = s.w; d.h = s.h;
@@ -175,6 +185,12 @@ static void compute(App *a, double W, double H, Boxes *b)
     b->clip      = (DBox){ L0 + 0.105 * W0, H0 * 0.19, 0.790 * W0, H0 * 0.69 };
     b->clipClear = (DBox){ L0 + 0.905 * W0, H0 * 0.19, 0.055 * W0, H0 * 0.10 };
 
+    /* 扫码中岛：标题 / 按钮 / 状态 / 结果列表都用标称尺寸，动画期间不重排 */
+    b->qrs.title  = (QrsBox){ L0 + 0.105 * W0, H0 * 0.035, 0.790 * W0, H0 * 0.115 };
+    b->qrs.btn    = (QrsBox){ L0 + 0.105 * W0, H0 * 0.175, 0.290 * W0, H0 * 0.125 };
+    b->qrs.status = (QrsBox){ L0 + 0.420 * W0, H0 * 0.175, 0.475 * W0, H0 * 0.125 };
+    b->qrs.list   = (QrsBox){ L0 + 0.105 * W0, H0 * 0.335, 0.790 * W0, H0 * 0.540 };
+
     b->play  = (DBox){ L + 0.865 * W, H * 0.46, 0.052 * W, H * 0.36 };
     b->reset = (DBox){ L + 0.925 * W, H * 0.46, 0.052 * W, H * 0.36 };
 
@@ -193,7 +209,7 @@ static void compute(App *a, double W, double H, Boxes *b)
                            span + 2.0 * half, HDOTS_HIT_PAD * 2.0 };
     }
 
-    /* 即时通知：与中卡片同尺寸； 左侧图标 + 右侧程序名/详细信息。 */
+    /* 即时通知：与小岛同尺寸； 左侧图标 + 右侧程序名/详细信息。 */
     /* 通知卡片同样用稳定尺寸：绘制(notify_draw)与命中区必须同源， 否则展开过冲期间关闭热区会和图标错位。 */
     b->notify      = (DBox){ L0 + 0.01 * W0, H0 * 0.06, 0.98 * W0, H0 * 0.88 };
     b->notifyClose = (DBox){ L0 + 0.905 * W0, H0 * 0.08, 0.080 * W0, H0 * 0.28 };
@@ -362,6 +378,15 @@ void ui_clip_clear_box(const App *a, ClipBox *box)
     box->w = b.clipClear.w; box->h = b.clipClear.h;
 }
 
+void ui_qrs_boxes(const App *a, QrsBoxes *box)
+{
+    double w, h, r;
+    Boxes b;
+    anim_geometry(&a->anim, &w, &h, &r);
+    compute((App *)a, w * a->u, h * a->u, &b);
+    *box = b.qrs;
+}
+
 void ui_notify_boxes(const App *a, DBoxNotify *body, DBoxNotify *close)
 {
     double w, h, r;
@@ -428,6 +453,9 @@ void ui_layout(App *a, double W, double H)
         }
     } else if (perf_view(a->ui.view)) {
         add_hit(u, H_PERF_MEM_RING, b.memRing);
+    } else if (qrs_view(a->ui.view)) {
+        add_hit(u, H_QRS_SCAN, q2d(b.qrs.btn));
+        add_hit(u, H_QRS_LIST, q2d(b.qrs.list));
     } else if (empty_view(a->ui.view) || date_view(a->ui.view)) {
         /* 日期时钟页与留空卡只读，只保留最左竖条的滚轮切档热区 */
     } else {
@@ -498,19 +526,19 @@ void ui_draw(App *a, double W, double H, double k)
                         DIM_R, DIM_G, DIM_B, k);
     }
 
-    /* 第二张中卡片：带秒时钟 + 农历 / 干支 / 节气 / 周数等日期信息。 W0/H0 是目标态标称尺寸，文字不随展开弹簧重排（AGENTS.md 第 4 节第 10 条）。 */
+    /* 第二张小岛：带秒时钟 + 农历 / 干支 / 节气 / 周数等日期信息。 W0/H0 是目标态标称尺寸，文字不随展开弹簧重排（AGENTS.md 第 4 节第 10 条）。 */
     if (date_view(a->ui.view)) {
         date_draw(&a->fonts, c, W0, H0, k);
         return;
     }
 
-    /* 第四张中卡片：性能监测。 圆环 + 数字 + 硬件信息。 */
+    /* 第四张小岛：性能监测。 圆环 + 数字 + 硬件信息。 */
     if (perf_view(a->ui.view)) {
         perf_draw(&a->perf, a, W0, H0, k);
         return;
     }
 
-    /* 第一个大卡片：剪贴板历史。 条目文字是数据本身，不是 UI 标签； */
+    /* 第一个中岛：剪贴板历史。 条目文字是数据本身，不是 UI 标签； */
     if (clip_view(a->ui.view)) {
         ClipBox cb;
         cb.x = b.clip.x; cb.y = b.clip.y;
@@ -522,7 +550,13 @@ void ui_draw(App *a, double W, double H, double k)
         return;
     }
 
-    /* 唯一的超大卡片 = 设置页：左右栏「通用 / 关于」。 横排圆点在上方已先画完，这里只画内容区并 return。 */
+    /* 第二个中岛：扫描屏幕二维码，识别结果可选。 */
+    if (qrs_view(a->ui.view)) {
+        qrs_draw(&a->qrscan, a, &b.qrs, k);
+        return;
+    }
+
+    /* 唯一的大岛 = 设置页：左右栏「通用 / 关于」。 横排圆点在上方已先画完，这里只画内容区并 return。 */
     if (settings_view(a->ui.view)) {
         double L0 = ((double)a->canvas.W - W0) * 0.5;
         settings_draw(a, W0, H0, L0, &b.set, k);
@@ -725,6 +759,16 @@ void ui_activate(App *a, int id, int x, int y)
     case H_PERF_MEM_RING:
         memopt_run(a->hwnd);
         break;
+    case H_QRS_SCAN:
+        qrs_start(&a->qrscan, a->hwnd);
+        a->dirty = 1;
+        break;
+    case H_QRS_LIST: {
+        QrsBoxes qb;
+        ui_qrs_boxes(a, &qb);
+        qrs_click(&a->qrscan, a, &qb, x, y);
+        break;
+    }
     case H_ABOUT_REPO:
         /* 关于页仓库链接：交给系统默认浏览器，不在岛内嵌任何网页 */
         sys_open_repo();
@@ -876,7 +920,7 @@ static void wheel_core(App *a, int delta, int horiz)
         if (horiz || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
             ui_set_view(a, cards_hmove(a->ui.view, delta > 0 ? 1 : -1));
         } else {
-            /* 方向修正：往下滚（delta<0）= 下一个卡片。 0→1→2→3→4 全程线性邻接，能滚到性能页、大卡片与超大卡片。 */
+            /* 方向修正：往下滚（delta<0）= 下一个卡片，全程线性邻接，能滚到性能页、中岛与大岛。 */
             ui_set_view(a, cards_next(a->ui.view, delta < 0 ? 1 : -1));
         }
         return;
@@ -932,6 +976,26 @@ static void wheel_core(App *a, int delta, int horiz)
     }
 
     
+    /* 扫码结果：悬浮在列表上时滚轮翻行，不切卡片 */
+    if (qrs_view(a->ui.view)) {
+        QrsBoxes qb;
+        ui_qrs_boxes(a, &qb);
+        if (c.x >= qb.list.x && c.x < qb.list.x + qb.list.w &&
+            c.y >= qb.list.y && c.y < qb.list.y + qb.list.h) {
+            a->wheelAccum += delta;
+            while (a->wheelAccum >= WHEEL_DELTA ||
+                   a->wheelAccum <= -WHEEL_DELTA) {
+                int st = a->wheelAccum > 0 ? 1 : -1;
+                a->wheelAccum -= st * WHEEL_DELTA;
+                qrs_scroll(&a->qrscan, -st * QRS_SCROLL_STEP);
+                a->dirty = 1;
+            }
+        } else {
+            a->wheelAccum = 0;
+        }
+        return;
+    }
+
     if (settings_view(a->ui.view) &&
         (settings_tab(&a->settings) == SET_TAB_ABOUT ||
          settings_tab(&a->settings) == SET_TAB_UPDATE)) {
@@ -1060,11 +1124,29 @@ void ui_poll(App *a)
         if (a->clip.hoverRow != old) a->dirty = 1;
     }
 
+    /* 扫码结果：悬浮行淡底，只在跨行时置脏 */
+    {
+        int old = a->qrscan.hoverRow, want = -1;
+        QrsBoxes qb;
+        RECT r;
+        ZeroMemory(&qb, sizeof(qb));
+        if (over && qrs_view(a->ui.view) && a->anim.exp > 0.5) {
+            ui_qrs_boxes(a, &qb);
+            r = ui_hit_rect(a, H_QRS_LIST);
+            qb.list.x = r.left; qb.list.y = r.top;
+            qb.list.w = r.right - r.left; qb.list.h = r.bottom - r.top;
+            if (qb.list.w > 0 && qb.list.h > 0) want = 1;
+        }
+        if (want) qrs_hover_row(&a->qrscan, a, &qb, c.x, c.y);
+        else a->qrscan.hoverRow = -1;
+        if (a->qrscan.hoverRow != old) a->dirty = 1;
+    }
+
     down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     if (down && !a->prevDown) {
         /* 点击卡片外：结束便签编辑并保存（不吞掉这次点击） */
         if (!over && a->note.editing) input_end(a);
-        /* 「鼠标点击岛外收起」：只有开启该条件才把展开状态收回胶囊态， 且 hover 与 over 保持一致，下一帧不会立刻重新展开。 */
+        /* 「鼠标点击岛外收起」：只有开启该条件才把展开状态收回胶囊， 且 hover 与 over 保持一致，下一帧不会立刻重新展开。 */
         if (!over && settings_collapse_on_outside(&a->settings) &&
             a->anim.expanded) {
             a->anim.expanded = 0;
@@ -1137,7 +1219,7 @@ void ui_render(App *a)
     canvas_shape(&a->canvas, iw, ih, ir);
     anim_intro_draw(&a->canvas, &a->anim, a->u, iw, ih, ir);
 
-    /* 岛态：左侧时钟（数字，展开时淡出）； 倒计时进行时右侧同时显示 剩余时间。 */
+    /* 胶囊：左侧时钟（数字，展开时淡出）； 倒计时进行时右侧同时显示 剩余时间。 */
     if (a->anim.exp < 0.98 && fade > 0.0) {
         double sx = ((double)a->canvas.W - ISLAND_W * a->u) * 0.5;
         double cy = ISLAND_H * a->u * 0.5 + lift * a->u;

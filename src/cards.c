@@ -9,7 +9,8 @@ static const CardDef cards[] = {
     { "note",   TIER_MID,   DRAW_NOTE,  GRP_V,   0,    2,    0 },
     { "perf",   TIER_MID,   DRAW_PERF,  GRP_H,   0,    3,    0 },
     { "big1",   TIER_BIG,   DRAW_CLIP,  GRP_H,   1,    4,    1 },
-    { "huge1",  TIER_HUGE,  DRAW_SETTINGS, GRP_H, 2,    4,    0 },
+    { "qrs",    TIER_BIG,   DRAW_QRS,   GRP_H,   2,    4,    0 },
+    { "huge1",  TIER_HUGE,  DRAW_SETTINGS, GRP_H, 3,    4,    0 },
 };
 
 static int card_n(void)

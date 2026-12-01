@@ -1,4 +1,4 @@
-/* capsuleicon.c — 胶囊态右侧圆形图标的解析式渲染 */
+/* capsuleicon.c — 胶囊右侧圆形图标的解析式渲染 */
 #include "capsuleicon.h"
 #include "canvas.h"
 

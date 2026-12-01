@@ -45,7 +45,7 @@ void font_shutdown(FontSet *f);
 void font_draw_icon(FontSet *f, Canvas *c, unsigned int cp, int px,
                     double x, double y, int align,
                     int cr, int cg, int cb, double k);
-/* 普通文字：HH MM SS 读数与岛态时钟 */
+/* 普通文字：HH MM SS 读数与胶囊时钟 */
 void font_draw_text(FontSet *f, Canvas *c, const WCHAR *s, int px,
                     double x, double y, int align,
                     int cr, int cg, int cb, double k);

@@ -12,6 +12,7 @@
 #include "note.h"
 #include "perf.h"
 #include "clip.h"
+#include "qrscan.h"
 #include "notify.h"
 #include "balloon.h"
 #include "tooltip.h"
@@ -33,6 +34,7 @@ struct App {
     Note      note;
     Perf      perf;
     Clip      clip;
+    QrScan    qrscan;
     Notify    notify;
     Balloon   balloon;
     Tooltip   tooltip;

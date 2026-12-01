@@ -15,6 +15,8 @@ const WCHAR *tooltip_text(int id)
     case H_VOL:          return L"调节音量，点击切换滑块";
     case H_TASKMGR:      return L"任务管理器";
     case H_PERF_MEM_RING: return L"优化内存";
+    case H_QRS_SCAN:     return L"扫描屏幕上的二维码";
+    case H_QRS_LIST:     return L"点选打开链接或复制内容";
     case H_PLAY:         return L"开始或暂停倒计时";
     case H_RESET:        return L"重新倒计时";
     case H_SLIDER_VOL:   return L"拖动调节音量";
@@ -56,7 +58,7 @@ void tooltip_tick(App *a, int hoverId, const RECT *rc, DWORD now)
     reshow  = initial / 5;
     autopop = initial * 10;
 
-    /* 鼠标不在窗口形状内 / 收起态 / 该控件没有登记文案 → 立即收起 */
+    /* 鼠标不在窗口形状内 / 处于胶囊 / 该控件没有登记文案 → 立即收起 */
     if (!a->visible || hoverId == H_NONE || !tooltip_text(hoverId) ||
         a->anim.exp <= 0.5) {
         if (t->active) { t->active = 0; a->dirty = 1; }

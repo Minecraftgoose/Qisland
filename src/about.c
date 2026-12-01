@@ -12,6 +12,7 @@ static const Chip kLibs[] = {
     { L"stb_textedit.h",  NULL },
     { L"lunar-calendar",  NULL },
     { L"lunar-javascript", NULL },
+    { L"quirc",           NULL },
     { L"Win32 / GDI",     NULL },
 };
 static const Chip kArch[] = {
@@ -24,6 +25,7 @@ static const Chip kLic[] = {
     { L"Font Awesome 6.7.2", L"CC BY 4.0 / OFL 1.1 / MIT" },
     { L"lunar-calendar",     L"Apache-2.0" },
     { L"lunar-javascript",   L"MIT" },
+    { L"quirc",              L"ISC" },
     { L"stb_textedit.h",     L"公共领域" },
 };
 static const Chip kRes[] = {
@@ -42,7 +44,7 @@ static const int   kChipN[4]  = {
     (int)(sizeof(kRes)  / sizeof(kRes[0])),
 };
 
-/* 胶囊度量 / 绘制 */
+/* 圆角板块度量 / 绘制 */
 static int chip_pad_x(int px) { return (int)(px * 0.95 + 0.5); }
 static int chip_h(int px)     { return (int)(px * 2.10 + 0.5); }
 

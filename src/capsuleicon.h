@@ -1,4 +1,4 @@
-/* capsuleicon.h — 胶囊态右侧白色圆形图标 */
+/* capsuleicon.h — 胶囊右侧白色圆形图标 */
 #ifndef QISLAND_CAPSULEICON_H
 #define QISLAND_CAPSULEICON_H
 #include "common.h"

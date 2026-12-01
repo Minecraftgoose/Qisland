@@ -157,7 +157,7 @@ static void intro_glow(Canvas *c, double w, double h, double r,
     }
 }
 
-/* 入场绘制：光晕每帧都在，落定后岛态保留一层极淡常驻光 */
+/* 入场绘制：光晕每帧都在，落定后胶囊保留一层极淡常驻光 */
 void anim_intro_draw(Canvas *c, const Anim *a, double u,
                      double w, double h, double r)
 {

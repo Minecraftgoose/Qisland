@@ -46,7 +46,7 @@ HICON notify_icon_from_file(const WCHAR *path)
     return sfi.hIcon;   /* 调用方 DestroyIcon */
 }
 
-/* 弹出：保存现场 → 覆盖尺寸档为中卡片 → 强制显示与展开 → 播一声音效。 不写盘、不排队； */
+/* 弹出：保存现场 → 覆盖尺寸档为小岛 → 强制显示与展开 → 播一声音效。 不写盘、不排队； */
 static void notify_begin(Notify *n, App *a, DWORD ms)
 {
     if (!a->anim.introDone) return;
@@ -59,7 +59,7 @@ static void notify_begin(Notify *n, App *a, DWORD ms)
     n->active = 1;
     n->shown++;
 
-    /* 通知不进导航表：用 Anim 的尺寸覆盖位把所有 anim_view_size 调用 统一切到中卡片，切档弹簧照常工作，窗口余量不用重算（中卡最小）。 */
+    /* 通知不进导航表：用 Anim 的尺寸覆盖位把所有 anim_view_size 调用 统一切到小岛，切档弹簧照常工作，窗口余量不用重算（小岛最小）。 */
     a->anim.overrideMid = 1;
 
     if (!a->visible) {
@@ -211,7 +211,7 @@ static void draw_hicon(Canvas *c, HICON ico,
     DeleteDC(dc);
 }
 
-/* 通知卡片绘制：中卡片尺寸，左图标 + 右两行文字 */
+/* 通知卡片绘制：小岛尺寸，左图标 + 右两行文字 */
 void notify_draw(Notify *n, App *a, double W, double H, double k)
 {
     Canvas *c = &a->canvas;

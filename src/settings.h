@@ -1,4 +1,4 @@
-/* settings.h — 最后的超大卡片：设置页（左右栏，左栏「通用」「更新」「关于」） */
+/* settings.h — 最后的大岛：设置页（左右栏，左栏「通用」「更新」「关于」） */
 #ifndef QISLAND_SETTINGS_H
 #define QISLAND_SETTINGS_H
 

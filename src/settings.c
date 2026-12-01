@@ -1,4 +1,4 @@
-/* settings.c — 设置页（唯一一张超大卡片） */
+/* settings.c — 设置页（唯一的大岛） */
 #include "settings.h"
 #include "app.h"
 #include "config.h"
@@ -448,7 +448,7 @@ void settings_draw(App *a, double W, double H, double L,
     draw_tab(a, b, L"关于", &b->tabAbout,
              s->tab == SET_TAB_ABOUT, k);
 
-    /* 「关于」页：图标 + 名称 + 仓库 + 四个胶囊板块，内容可滚轮滚动。 */
+    /* 「关于」页：图标 + 名称 + 仓库 + 四个圆角板块，内容可滚轮滚动。 */
     if (s->tab == SET_TAB_ABOUT) {
         about_draw(a, W, H, L, b, k);
         return;

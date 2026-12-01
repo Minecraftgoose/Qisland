@@ -5,6 +5,7 @@
 #include "common.h"
 #include "note.h"
 #include "clip.h"
+#include "qrscan.h"
 
 enum {
     H_NONE = 0,
@@ -36,7 +37,9 @@ enum {
     H_SET_NEVER,      /* 收起模式：永不收起 */
     H_SET_AUTOSTART,  /* 开机自启动 */
     H_ABOUT_REPO,     /* 关于页仓库链接：点击用系统默认浏览器打开 */
-    H_PERF_MEM_RING   /* 性能页内存圆环：点击整理系统内存 */
+    H_PERF_MEM_RING,  /* 性能页内存圆环：点击整理系统内存 */
+    H_QRS_SCAN,       /* 扫码中岛：扫描屏幕 */
+    H_QRS_LIST        /* 扫码中岛：结果列表，行号由坐标算 */
 };
 
 typedef struct { RECT rc; int id; } HitRect;
@@ -62,6 +65,7 @@ void  ui_click(App *a, int x, int y);
 void  ui_note_box(const App *a, NoteBox *box);
 void  ui_clip_box(const App *a, ClipBox *box);
 void  ui_clip_clear_box(const App *a, ClipBox *box);
+void  ui_qrs_boxes(const App *a, QrsBoxes *box);
 void  ui_notify_boxes(const App *a, DBoxNotify *body, DBoxNotify *close);
 
 double ui_dots_pitch(double cardH, double u);

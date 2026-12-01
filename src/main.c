@@ -84,6 +84,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     note_init(&a->note);
     perf_init(&a->perf);
     clip_init(&a->clip, a);       /* 需要 hwnd：注册剪贴板 listener */
+    qrs_init(&a->qrscan);
     notify_init(&a->notify);
     balloon_init(a);            /* 需要 hwnd：注册 WinEvent 气泡监听（无后台线程） */
     tray_init(a);               /* 需要 hwnd：系统托盘图标 + 右键菜单（NIM_ADD） */
@@ -168,6 +169,7 @@ cleanup:
     input_shutdown(a);          /* 编辑中会先保存便签 */
     note_shutdown(&a->note);
     clip_shutdown(&a->clip, a);
+    qrs_shutdown(&a->qrscan);
     balloon_shutdown(a);        /* UnhookWinEvent，退出前反注册 */
     tray_shutdown(a);           /* 必须在 window_shutdown 之前：NIM_DELETE 需要 hwnd */
     perf_shutdown(&a->perf);

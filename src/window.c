@@ -6,6 +6,7 @@
 #include "font.h"
 #include "anim.h"
 #include "perf.h"
+#include "qrscan.h"
 #include "countdown.h"
 #include "ui.h"
 #include "input.h"
@@ -223,6 +224,10 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         perf_force_sample(&a->perf);
         a->dirty = 1;
         return 0;
+    case WM_APP_QRS_DONE:
+        qrs_on_done(&a->qrscan, lp);
+        a->dirty = 1;
+        return 0;
     case WM_DPICHANGED:
         /* 低字 = 新 DPI X； lParam = 系统建议的新窗口矩形。 */
         window_apply_dpi(a, hwnd, LOWORD(wp), (const RECT *)lp);
@@ -268,7 +273,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         ui_wheel(a, GET_WHEEL_DELTA_WPARAM(wp));
         return 0;
     case WM_MOUSEHWHEEL:
-        /* 硬件水平滚轮：在当前组内横向切换（横1 性能 / 横2 大卡片 / 横3 超大卡片） */
+        /* 硬件水平滚轮：在当前组内横向切换（性能 / 剪贴板 / 扫码 / 设置） */
         ui_wheel_h(a, GET_WHEEL_DELTA_WPARAM(wp));
         return 0;
     case WM_INPUT: {

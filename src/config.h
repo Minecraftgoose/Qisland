@@ -73,7 +73,7 @@
 #define INTRO_GLOW_IN    3.0         /* 内缘高光宽度，逻辑像素 */
 #define INTRO_GLOW_PEAK  0.62        /* 脉冲峰值时刻 */
 #define INTRO_GLOW_MAX   0.58        /* 峰值强度 */
-#define INTRO_GLOW_IDLE  0.13        /* 落定后岛态常驻强度 */
+#define INTRO_GLOW_IDLE  0.13        /* 落定后胶囊常驻强度 */
 #define INTRO_GLOW_CR    170         /* 光晕颜色 */
 #define INTRO_GLOW_CG    210
 #define INTRO_GLOW_CB    255
@@ -98,7 +98,7 @@
 #define DATE_RIGHT_X    0.580
 #define DATE_GREG_GAP   8.0         /* 公历与「星期·第N周」之间的间距(px) */
 
-#define DATE_CLOCK_PX   0.262       /* 大时钟 ≈ 34px @ 中卡 */
+#define DATE_CLOCK_PX   0.262       /* 大时钟 ≈ 34px @ 小岛 */
 #define DATE_GREG_PX    0.135       /* 公历 ≈ 17px */
 #define DATE_LUNAR_PX   0.128       /* 右栏干支年 ≈ 16px */
 #define DATE_LUNAR_BIG_PX 0.155     /* 农历日期 ≈ 20px */
@@ -179,6 +179,20 @@
 #define CLIP_FONT_MAX   QS_PX(26)
 #define CLIP_LINE_GAP   1.48              /* 行高 / 字号 */
 #define CLIP_SCROLL_STEP 1                /* 滚轮一格滚动行数 */
+
+/* 扫码中岛：标题 / 按钮 / 状态 / 结果列表 */
+#define QRS_FONT_RATIO   0.145
+#define QRS_FONT_MIN     QS_PX(16)
+#define QRS_FONT_MAX     QS_PX(24)
+#define QRS_LINE_GAP     1.70
+#define QRS_PAD          8.0
+#define QRS_TITLE_MIN    QS_PX(18)
+#define QRS_TITLE_MAX    QS_PX(28)
+#define QRS_BTN_MIN      QS_PX(15)
+#define QRS_BTN_MAX      QS_PX(22)
+#define QRS_STATUS_MIN   QS_PX(13)
+#define QRS_STATUS_MAX   QS_PX(19)
+#define QRS_SCROLL_STEP  1
 
 /* 系统混音环回：频段拆分与圆形缩放 */
 #define AUD_FFT_N        1024
@@ -266,6 +280,7 @@
 #define WM_APP_SHOW     (WM_APP + 1)
 #define WM_APP_QUIT     (WM_APP + 6)
 #define WM_APP_MEMOPT_DONE (WM_APP + 7)
+#define WM_APP_QRS_DONE    (WM_APP + 8)
 
 #define WM_APP_TRAY       (WM_APP + 3)
 #define TRAY_UID          1
@@ -344,11 +359,11 @@
 #define ABOUT_TITLE_PX      0.036           /* 四个板块小标题 */
 #define ABOUT_TITLE_PX_MIN  QS_PX(15)
 #define ABOUT_TITLE_PX_MAX  QS_PX(22)
-#define ABOUT_CHIP_PX       0.040           /* 胶囊内文字 */
+#define ABOUT_CHIP_PX       0.040           /* 圆角板块内文字 */
 #define ABOUT_CHIP_PX_MIN   QS_PX(17)
 #define ABOUT_CHIP_PX_MAX   QS_PX(24)
 
-#define ABOUT_CHIP_BG       0.045           /* 胶囊淡底 / 描边的覆盖率 */
+#define ABOUT_CHIP_BG       0.045           /* 圆角板块淡底 / 描边的覆盖率 */
 #define ABOUT_CHIP_BORDER   0.075
 #define ABOUT_WHEEL_STEP    0.22            /* 每格滚轮走可视高的 22% */
 #define ABOUT_ICON_GAIN     2.20            /* 暗色程序图标在深底上的覆盖率放大 */

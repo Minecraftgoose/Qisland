@@ -1,4 +1,4 @@
-/* perf.h — 第三个中卡片（view 2）：性能监测 */
+/* perf.h — 第三个小岛（view 2）：性能监测 */
 #ifndef QISLAND_PERF_H
 #define QISLAND_PERF_H
 

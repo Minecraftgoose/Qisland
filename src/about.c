@@ -13,6 +13,7 @@ static const Chip kLibs[] = {
     { L"lunar-calendar",  NULL },
     { L"lunar-javascript", NULL },
     { L"quirc",           NULL },
+    { L"miniz",            NULL },
     { L"Win32 / GDI",     NULL },
 };
 static const Chip kArch[] = {
@@ -26,6 +27,7 @@ static const Chip kLic[] = {
     { L"lunar-calendar",     L"Apache-2.0" },
     { L"lunar-javascript",   L"MIT" },
     { L"quirc",              L"ISC" },
+    { L"miniz",               L"MIT" },
     { L"stb_textedit.h",     L"公共领域" },
 };
 static const Chip kRes[] = {

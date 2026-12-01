@@ -8,8 +8,8 @@
 !define MUI_UNICON  "..\src\qisland.ico"
 
 !define APPNAME      "Qisland"
-!define APPVERSION   "0.3.6.10"
-!define APPVERSION4  "0.3.6.10"
+!define APPVERSION   "0.3.7"
+!define APPVERSION4  "0.3.7.0"
 !define UNINSTKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\Qisland"
 !define RUNKEY       "Software\Microsoft\Windows\CurrentVersion\Run"
 !define WNDCLASS     "QislandLayeredClass"
@@ -172,7 +172,6 @@ legacy_done:
 
   SetOutPath "$INSTDIR\assets"
   File "${SRCDIR}\assets\fa-solid-900.ttf"
-  File "${SRCDIR}\assets\OPPO Sans 4.0.ttf"
   File "${SRCDIR}\assets\notice.wav"
 
   SetOutPath "$INSTDIR\LICENSES"

@@ -223,6 +223,16 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_APP_UPDATE_PROGRESS:
         update_on_progress(a, wp, lp);
         return 0;
+    case WM_APP_FONT_DONE:
+    {
+        double gw, gh, gr;
+        font_shutdown(&a->fonts);
+        font_init(&a->fonts, a->u);
+        anim_geometry(&a->anim, &gw, &gh, &gr);
+        ui_layout(a, gw * a->u, gh * a->u);
+        a->dirty = 1;
+    }
+        return 0;
     case WM_APP_MEMOPT_DONE:
         perf_force_sample(&a->perf);
         a->dirty = 1;

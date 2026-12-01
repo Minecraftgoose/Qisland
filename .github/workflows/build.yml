@@ -76,7 +76,6 @@ jobs:
           cp -a nsis/. "$S/源码/nsis/"
 
           cp "assets/fa-solid-900.ttf"      "$S/软件/Qisland/assets/"
-          cp "assets/OPPO Sans 4.0.ttf"     "$S/软件/Qisland/assets/"
           cp "assets/notice.wav"            "$S/软件/Qisland/assets/"
 
           cp -r LICENSES/. "$S/软件/Qisland/LICENSES/"
@@ -88,13 +87,15 @@ jobs:
           test -f "$S/源码/src/vendor/quirc.c"
           test -f "$S/源码/src/qrmark.c"
           test -f "$S/源码/src/qrrescue.c"
+          test -f "$S/源码/src/font_dl.c"
+          test -f "$S/源码/src/vendor/miniz.c"
           test -f "$S/源码/nsis/Qisland.nsi"
           test -f "$S/软件/Qisland/assets/fa-solid-900.ttf"
-          test -f "$S/软件/Qisland/assets/OPPO Sans 4.0.ttf"
           test -f "$S/软件/Qisland/assets/notice.wav"
           for f in ATTRIBUTION.txt Font-Awesome-Free-License.txt \
                    MIT-lunar-javascript.txt NOTICE-lunar-calendar.txt \
-                   OPPO-Sans-4.0-License-Notice.txt ISC-quirc.txt; do
+                   OPPO-Sans-4.0-License-Notice.txt ISC-quirc.txt \
+                   MIT-miniz.txt; do
             test -f "$S/软件/Qisland/LICENSES/$f"
           done
           test -f "$S/软件/Qisland/LICENSE"
@@ -125,7 +126,7 @@ jobs:
               return ver, f"{a}.{b}.{c}.{d}", f"{a},{b},{c},{d}", bool(re.search(r"[-+]", m.group(5)))
 
           cur = re.search(r'QI_VERSION_STR\s+"([^"]+)"', open(vh, encoding="utf-8").read())
-          current = cur.group(1) if cur else "0.3.6.10"
+          current = cur.group(1) if cur else "0.3.7"
           ref = os.environ.get("GITHUB_REF", "")
           tag = os.environ.get("INPUT_TAG", "").strip() or (
               ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "")

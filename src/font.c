@@ -2,6 +2,7 @@
 #include "font.h"
 #include "config.h"
 #include "icons.h"
+#include "font_dl.h"
 
 static HFONT make_ui_font(int px, const WCHAR *face)
 {
@@ -210,9 +211,21 @@ int font_init(FontSet *f, double u)
         return 0;
 
     build_asset_path(f->fontPath, MAX_PATH, FA_FONT_FILE);
-    build_asset_path(f->oppoPath, MAX_PATH, OPPO_FONT_FILE);
-    f->loaded     = AddFontResourceExW(f->fontPath, FR_PRIVATE, 0);
-    f->oppoLoaded = AddFontResourceExW(f->oppoPath, FR_PRIVATE, 0);
+    {
+        WCHAR cache[MAX_PATH], inst[MAX_PATH];
+        const WCHAR *cands[2];
+        int i;
+        font_dl_cache_path(cache, MAX_PATH);
+        build_asset_path(inst, MAX_PATH, OPPO_FONT_FILE);
+        cands[0] = cache;
+        cands[1] = inst;
+        for (i = 0; i < 2; i++) {
+            wcscpy(f->oppoPath, cands[i]);
+            f->oppoLoaded = AddFontResourceExW(cands[i], FR_PRIVATE, 0);
+            if (f->oppoLoaded > 0) break;
+        }
+    }
+    f->loaded = AddFontResourceExW(f->fontPath, FR_PRIVATE, 0);
 
     wcscpy(f->textFace, FONT_FACE_FALLBACK);
     wcscpy(f->cjkFace,  FONT_FACE_FALLBACK_CJK);

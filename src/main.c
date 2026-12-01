@@ -20,6 +20,7 @@
 #include "audio.h"
 #include "memopt.h"
 #include "qrmark.h"
+#include "font_dl.h"
 
 DWORD qs_now(void) { return GetTickCount(); }
 double qs_clamp(double v, double a, double b) { return v < a ? a : (v > b ? b : v); }
@@ -91,6 +92,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     tray_init(a);               /* 需要 hwnd：系统托盘图标 + 右键菜单（NIM_ADD） */
     input_init(a);
     audio_init();               /* 环回捕获在独立线程，窗口与 COM 已就绪 */
+    font_dl_start(a->hwnd);     /* 缺 OPPO 字体时后台取回，旧版装过的直接用 */
 
     a->anim.lastTick = qs_now();
     a->lastRender = a->anim.lastTick;
@@ -167,6 +169,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 cleanup:
     qrmark_hide();
     update_shutdown();          /* 先让检查更新的线程收手，别再往将销毁的窗口发消息 */
+    font_dl_shutdown();
     audio_shutdown();           /* 环回线程不碰窗口，先收手再销毁画布 */
     input_shutdown(a);          /* 编辑中会先保存便签 */
     note_shutdown(&a->note);

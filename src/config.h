@@ -420,4 +420,14 @@
 #define UPD_BTN_G           186
 #define UPD_BTN_B           244
 
+/* 扫码蓝圆外缘白光，按距离场向外柔化 */
+#define QRMARK_GLOW_LOG   16.0        /* 白光外扩半径，逻辑像素 */
+#define QRMARK_GLOW_IN    3.0         /* 内缘微光宽度，逻辑像素 */
+#define QRMARK_GLOW_MAX   0.62        /* 光强峰值，与启动光晕同量级 */
+#define QRMARK_GLOW_CR    242
+#define QRMARK_GLOW_CG    249
+#define QRMARK_GLOW_CB    255
+#define QRMARK_AA_SUB     8           /* 圆盘边缘每轴子采样数 */
+#define QRMARK_BODY_A     0.93        /* 圆盘不透明度 */
+
 #endif /* QISLAND_CONFIG_H */

@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 set CC=gcc
 set WINDRES=windres
-set SRC=main.c window.c canvas.c font.c sys.c memopt.c audio.c anim.c countdown.c note.c perf.c date.c lunar.c clip.c qrscan.c qrmark.c notify.c balloon.c tooltip.c settings.c about.c capsuleicon.c tray.c cards.c input.c ui.c update.c update_dl.c update_winhttp.c vendor\lunar_date.c vendor\solar_term.c vendor\quirc.c vendor\decode.c vendor\identify.c vendor\version_db.c
+set SRC=main.c window.c canvas.c font.c sys.c memopt.c audio.c anim.c countdown.c note.c perf.c date.c lunar.c clip.c qrscan.c qrmark.c qrrescue.c notify.c balloon.c tooltip.c settings.c about.c capsuleicon.c tray.c cards.c input.c ui.c update.c update_dl.c update_winhttp.c vendor\lunar_date.c vendor\solar_term.c vendor\quirc.c vendor\decode.c vendor\identify.c vendor\version_db.c
 set LIBS=-luser32 -lgdi32 -lshell32 -lshlwapi -lole32 -loleaut32 -ladvapi32 -limm32 -lwinmm -lwininet -lwinhttp -lm
 %WINDRES% qisland.rc -O coff -o qisland_res.o
 if errorlevel 1 (

@@ -7,6 +7,7 @@
 #include "clip.h"
 #include "notify.h"
 #include "qrmark.h"
+#include "qrrescue.h"
 #include "vendor/quirc.h"
 
 #define QRS_MAX_PIXELS   20000000
@@ -105,6 +106,26 @@ static void place_label(QrsItem *it, int vx, int vy, int W, int H)
     it->label[QRS_LABEL_MAX - 1] = 0;
 }
 
+/* 四角平均给列表与蓝圆定位，正文统一转宽字符 */
+static void fill_item(QrsItem *it, const struct quirc_data *data,
+                      const struct quirc_point corners[4],
+                      int vx, int vy, int W, int H)
+{
+    int j;
+    it->cx = 0; it->cy = 0;
+    for (j = 0; j < 4; j++) {
+        it->cx += corners[j].x;
+        it->cy += corners[j].y;
+    }
+    it->cx = vx + it->cx / 4;
+    it->cy = vy + it->cy / 4;
+    place_label(it, vx, vy, W, H);
+    payload_wide(data, it->text, QRS_TEXT_MAX);
+    sanitize(it->text);
+    it->len = (int)wcslen(it->text);
+    it->isUrl = is_url(it->text);
+}
+
 /* 虚拟屏幕 → 32bpp top-down DIB → 8 位灰度；失败返回 NULL */
 static uint8_t *capture_gray(int *outW, int *outH, int *vx, int *vy)
 {
@@ -185,7 +206,7 @@ void qrs_shutdown(QrScan *q) { (void)q; }
 static void qrs_collect(QrsResult *res, uint8_t *gray, int W, int H, int vx, int vy,
                         int threshold)
 {
-    int bw, bh, n, i, j;
+    int bw, bh, n, i;
     struct quirc *qr;
     uint8_t *img;
 
@@ -209,7 +230,6 @@ static void qrs_collect(QrsResult *res, uint8_t *gray, int W, int H, int vx, int
         struct quirc_code code;
         struct quirc_data data;
         quirc_decode_error_t err;
-        QrsItem *it;
 
         quirc_extract(qr, i, &code);
         err = quirc_decode(&code, &data);
@@ -220,19 +240,24 @@ static void qrs_collect(QrsResult *res, uint8_t *gray, int W, int H, int vx, int
         /* 多码并排时 finder 会拼出跨码的假网格，解码必然失败，不进选择列表 */
         if (err != QUIRC_SUCCESS) continue;
 
-        it = &res->items[res->count];
-        for (j = 0; j < 4; j++) {
-            it->cx += code.corners[j].x;
-            it->cy += code.corners[j].y;
-        }
-        it->cx = vx + it->cx / 4;
-        it->cy = vy + it->cy / 4;
-        place_label(it, vx, vy, W, H);
-        payload_wide(&data, it->text, QRS_TEXT_MAX);
-        sanitize(it->text);
-        it->len = (int)wcslen(it->text);
-        it->isUrl = is_url(it->text);
+        fill_item(&res->items[res->count], &data, code.corners,
+                  vx, vy, W, H);
         res->count++;
+    }
+
+    /* 一个都没解出时，重采样救回圆点码或圆角定位角 */
+    if (res->count == 0 && n > 0) {
+        int budget = 3000;
+        for (i = 0; i < n && res->count < QRS_MAX && budget > 0; i++) {
+            struct quirc_data rd;
+            struct quirc_point rc[4];
+            int rs = 0;
+            if (!qrs_rescue_grid(qr, i, gray, W, H, threshold,
+                                 &rd, rc, &rs, &budget)) continue;
+            (void)rs;
+            fill_item(&res->items[res->count], &rd, rc, vx, vy, W, H);
+            res->count++;
+        }
     }
     quirc_destroy(qr);
 }

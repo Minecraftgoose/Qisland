@@ -10,7 +10,11 @@
 typedef struct {
     HWND     main;
     int      idx;
-    int      R;
+    int      R;        /* 圆盘半径，设备像素 */
+    int      pad;      /* 白光外扩，设备像素 */
+    int      C;        /* 画布内圆心坐标，等于 R + pad */
+    int      side;     /* 画布边长，等于 2 * C */
+    double   gin;      /* 内缘微光宽度，设备像素 */
     HDC      dc;
     HBITMAP  bmp;
     HBITMAP  oldBmp;
@@ -37,8 +41,8 @@ static LRESULT CALLBACK mark_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         RECT rc;
         int dx, dy, px = GET_X_LPARAM(lp), py = GET_Y_LPARAM(lp);
         if (!m || !GetWindowRect(hwnd, &rc)) return HTTRANSPARENT;
-        dx = px - (rc.left + m->R);
-        dy = py - (rc.top + m->R);
+        dx = px - (rc.left + m->C);
+        dy = py - (rc.top + m->C);
         return (dx * dx + dy * dy <= m->R * m->R) ? HTCLIENT : HTTRANSPARENT;
     }
     case WM_SETCURSOR:
@@ -88,8 +92,37 @@ static int ensure_class(HINSTANCE inst)
     return 1;
 }
 
-/* 32bpp DIB 逐像素画圆，AC_SRC_ALPHA 要求 RGB 预乘 alpha */
-static int paint_mark(Mark *m, HWND hwnd, int D)
+/* 子采样求圆盘覆盖，消除圆形边缘的阶梯 */
+static double body_cover(double dx, double dy, double R)
+{
+    int sx, sy, hit = 0;
+    double step = 1.0 / QRMARK_AA_SUB;
+    for (sy = 0; sy < QRMARK_AA_SUB; sy++) {
+        for (sx = 0; sx < QRMARK_AA_SUB; sx++) {
+            double ex = dx + ((double)sx + 0.5) * step - 0.5;
+            double ey = dy + ((double)sy + 0.5) * step - 0.5;
+            if (ex * ex + ey * ey <= R * R) hit++;
+        }
+    }
+    return (double)hit / (QRMARK_AA_SUB * QRMARK_AA_SUB);
+}
+
+/* 与启动光晕同款距离场：外侧二次衰减，内侧补一层极淡微光 */
+static double glow_at(double d, double R, double gp, double gin)
+{
+    double q;
+    if (d >= R) {
+        if (gp <= 0.0) return 0.0;
+        q = 1.0 - (d - R) / gp;
+        return q > 0.0 ? QRMARK_GLOW_MAX * q * q : 0.0;
+    }
+    if (gin <= 0.0) return 0.0;
+    q = 1.0 + (d - R) / gin;
+    return q > 0.0 ? QRMARK_GLOW_MAX * q * q * 0.32 : 0.0;
+}
+
+/* 32bpp DIB 逐像素合成，AC_SRC_ALPHA 要求 RGB 预乘 alpha */
+static int paint_mark(Mark *m, HWND hwnd)
 {
     BITMAPINFO bi;
     HDC screen;
@@ -97,12 +130,13 @@ static int paint_mark(Mark *m, HWND hwnd, int D)
     BLENDFUNCTION bf;
     POINT src = { 0, 0 };
     SIZE sz;
-    int R = m->R, x, y;
+    int side = m->side, C = m->C, x, y;
+    double R = (double)m->R, gp = (double)m->pad, gin = m->gin;
 
     ZeroMemory(&bi, sizeof(bi));
     bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth       = D;
-    bi.bmiHeader.biHeight      = -D;
+    bi.bmiHeader.biWidth       = side;
+    bi.bmiHeader.biHeight      = -side;
     bi.bmiHeader.biPlanes      = 1;
     bi.bmiHeader.biBitCount    = 32;
     bi.bmiHeader.biCompression = BI_RGB;
@@ -116,28 +150,35 @@ static int paint_mark(Mark *m, HWND hwnd, int D)
     m->oldBmp = (HBITMAP)SelectObject(m->dc, m->bmp);
 
     p = (unsigned char *)m->bits;
-    ZeroMemory(p, (size_t)D * (size_t)D * 4);
-    for (y = 0; y < D; y++) {
-        for (x = 0; x < D; x++) {
-            unsigned char *q = p + ((size_t)y * (size_t)D + (size_t)x) * 4;
-            double dx = (double)x + 0.5 - R;
-            double dy = (double)y + 0.5 - R;
+    ZeroMemory(p, (size_t)side * (size_t)side * 4);
+    for (y = 0; y < side; y++) {
+        for (x = 0; x < side; x++) {
+            unsigned char *q = p + ((size_t)y * (size_t)side + (size_t)x) * 4;
+            double dx = (double)x + 0.5 - C;
+            double dy = (double)y + 0.5 - C;
             double d  = sqrt(dx * dx + dy * dy);
-            double cov = qs_clamp(R - d + 0.5, 0.0, 1.0);
-            int a, r, g, b;
-            if (cov <= 0.0) continue;
-            a = (int)(238.0 * cov);
-            if (d > (double)R - 2.0) {
-                r = 242; g = 249; b = 255;
-            } else if (d > (double)R - 4.0) {
-                r = 24; g = 108; b = 205;
-            } else {
-                r = UPD_BTN_R; g = UPD_BTN_G; b = UPD_BTN_B;
-            }
-            q[0] = (unsigned char)(b * a / 255);
-            q[1] = (unsigned char)(g * a / 255);
-            q[2] = (unsigned char)(r * a / 255);
-            q[3] = (unsigned char)a;
+            double ag = qs_clamp(glow_at(d, R, gp, gin), 0.0, 1.0);
+            double ab = 0.0, t, k, br, bg, bb, oa, orr, og, ob;
+            if (d <= R - 0.75) ab = QRMARK_BODY_A;
+            else if (d <= R + 0.75) ab = body_cover(dx, dy, R) * QRMARK_BODY_A;
+            if (ab <= 0.0 && ag <= 0.002) continue;
+
+            t = qs_clamp(d / R, 0.0, 1.0);
+            k = 1.0 - t;
+            br = UPD_BTN_R + 26.0 * k;
+            bg = UPD_BTN_G + 14.0 * k;
+            bb = UPD_BTN_B + 8.0 * k;
+
+            /* 白光在底、蓝盘在上，按源覆盖合成后仍是预乘格式 */
+            oa = ab + ag * (1.0 - ab);
+            orr = br * ab + QRMARK_GLOW_CR * ag * (1.0 - ab);
+            og  = bg * ab + QRMARK_GLOW_CG * ag * (1.0 - ab);
+            ob  = bb * ab + QRMARK_GLOW_CB * ag * (1.0 - ab);
+
+            q[0] = (unsigned char)qs_clamp(ob, 0.0, 255.0);
+            q[1] = (unsigned char)qs_clamp(og, 0.0, 255.0);
+            q[2] = (unsigned char)qs_clamp(orr, 0.0, 255.0);
+            q[3] = (unsigned char)qs_clamp(oa * 255.0, 0.0, 255.0);
         }
     }
 
@@ -145,7 +186,7 @@ static int paint_mark(Mark *m, HWND hwnd, int D)
     bf.BlendFlags = 0;
     bf.SourceConstantAlpha = 255;
     bf.AlphaFormat = AC_SRC_ALPHA;
-    sz.cx = D; sz.cy = D;
+    sz.cx = side; sz.cy = side;
     return UpdateLayeredWindow(hwnd, NULL, NULL, &sz, m->dc, &src,
                                0, &bf, ULW_ALPHA) ? 1 : 0;
 }
@@ -166,7 +207,8 @@ void qrmark_hide(void)
 void qrmark_show(App *a, const QrsItem *items, int count)
 {
     HINSTANCE inst;
-    int D, R, i;
+    int D, R, pad, C, side, i;
+    double gin;
 
     qrmark_hide();
     if (!a || !items || count <= 0) return;
@@ -174,6 +216,11 @@ void qrmark_show(App *a, const QrsItem *items, int count)
     D = (int)(ISLAND_H * a->u + 0.5);
     if (D < 16) D = 16;
     R = D / 2;
+    pad = (int)(QRMARK_GLOW_LOG * a->u + 0.5);
+    if (pad < 6) pad = 6;
+    gin = QRMARK_GLOW_IN * a->u;
+    C = R + pad;
+    side = 2 * C;
     inst = a->inst ? a->inst : GetModuleHandleW(NULL);
     if (!ensure_class(inst)) return;
 
@@ -184,13 +231,17 @@ void qrmark_show(App *a, const QrsItem *items, int count)
         m->main = a->hwnd;
         m->idx  = i;
         m->R    = R;
+        m->pad  = pad;
+        m->C    = C;
+        m->side = side;
+        m->gin  = gin;
         h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
                             WS_EX_NOACTIVATE,
                             QRMARK_CLASS, L"", WS_POPUP,
-                            items[i].cx - R, items[i].cy - R, D, D,
+                            items[i].cx - C, items[i].cy - C, side, side,
                             NULL, NULL, inst, m);
         if (!h) continue;
-        if (!paint_mark(m, h, D)) { DestroyWindow(h); continue; }
+        if (!paint_mark(m, h)) { DestroyWindow(h); continue; }
         SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         g_hwnd[g_n++] = h;

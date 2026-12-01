@@ -29,16 +29,21 @@ typedef struct {
     int count, total;
     int top, hoverRow, selected;
     int busy, scans;
+    int capturing;            /* 抓屏瞬间窗口隐去，暂停悬停判定 */
+    int savedExpanded;        /* 扫描前的展开状态 */
+    double savedExp;
     int px, lineH, visRows;
     double areaX, areaY, areaW, areaH;
 } QrScan;
 
 void qrs_init(QrScan *q);
 void qrs_shutdown(QrScan *q);
-/* 工作线程抓整块虚拟屏幕并交给 quirc，结果由完成消息交回主线程 */
-void qrs_start(QrScan *q, HWND hwnd);
-void qrs_on_done(QrScan *q, LPARAM lp);
+/* 主线程收成胶囊并隐去窗口，工作线程抓屏，结果由完成消息交回 */
+void qrs_start(QrScan *q, App *a);
+void qrs_on_done(QrScan *q, App *a, LPARAM lp);
 void qrs_click(QrScan *q, App *a, const QrsBoxes *b, int x, int y);
+/* 按序号执行：网址交给浏览器，其余复制并弹通知 */
+void qrs_pick(QrScan *q, App *a, int idx);
 int  qrs_hover_row(QrScan *q, App *a, const QrsBoxes *b, int x, int y);
 void qrs_scroll(QrScan *q, int rows);
 void qrs_draw(QrScan *q, App *a, const QrsBoxes *b, double k);

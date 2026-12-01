@@ -23,6 +23,7 @@
 #include "window.h"
 #include "memopt.h"
 #include "qrscan.h"
+#include "qrmark.h"
 
 typedef struct { double x, y, w, h; } DBox;
 
@@ -760,13 +761,13 @@ void ui_activate(App *a, int id, int x, int y)
         memopt_run(a->hwnd);
         break;
     case H_QRS_SCAN:
-        qrs_start(&a->qrscan, a->hwnd);
-        a->dirty = 1;
+        qrs_start(&a->qrscan, a);
         break;
     case H_QRS_LIST: {
         QrsBoxes qb;
         ui_qrs_boxes(a, &qb);
         qrs_click(&a->qrscan, a, &qb, x, y);
+        qrmark_hide();
         break;
     }
     case H_ABOUT_REPO:
@@ -1086,6 +1087,7 @@ void ui_poll(App *a)
     {
         int hid = (over && a->anim.exp > 0.5) ? ui_hit(a, c.x, c.y) : H_NONE;
         RECT hr;
+        if (hid == H_QRS_LIST && a->qrscan.count == 0) hid = H_NONE;
         if (hid != H_NONE) hr = ui_hit_rect(a, hid);
         else SetRect(&hr, 0, 0, 0, 0);
         tooltip_tick(a, hid, &hr, qs_now());

@@ -281,6 +281,7 @@
 #define WM_APP_QUIT     (WM_APP + 6)
 #define WM_APP_MEMOPT_DONE (WM_APP + 7)
 #define WM_APP_QRS_DONE    (WM_APP + 8)
+#define WM_APP_QRS_PICK    (WM_APP + 9)
 
 #define WM_APP_TRAY       (WM_APP + 3)
 #define TRAY_UID          1

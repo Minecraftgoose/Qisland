@@ -19,6 +19,7 @@
 #include "update.h"
 #include "audio.h"
 #include "memopt.h"
+#include "qrmark.h"
 
 DWORD qs_now(void) { return GetTickCount(); }
 double qs_clamp(double v, double a, double b) { return v < a ? a : (v > b ? b : v); }
@@ -117,7 +118,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
                 if (act == ANIM_ACT_QUIT) { PostQuitMessage(0); continue; }
             }
             swAnim = settings_tick(&a->settings, dt);
-            ui_poll(a);
+            if (!a->qrscan.capturing) ui_poll(a);
             clip_poll(&a->clip, a);
             notify_tick(&a->notify, a, now);
             if (sys_poll(&a->sys, a->hwnd)) a->dirty = 1;
@@ -152,7 +153,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
                 changed = (strcmp(c, a->lastClock) != 0);
                 need = active || a->dirty || changed;
                 if (a->dirty) a->dirty = 0;
-                if (need && a->visible) {
+                if (need && a->visible && !a->qrscan.capturing) {
                     if (!active || now - a->lastRender >= 16) {
                         ui_render(a);
                         a->lastRender = now;
@@ -164,6 +165,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     }
 
 cleanup:
+    qrmark_hide();
     update_shutdown();          /* 先让检查更新的线程收手，别再往将销毁的窗口发消息 */
     audio_shutdown();           /* 环回线程不碰窗口，先收手再销毁画布 */
     input_shutdown(a);          /* 编辑中会先保存便签 */

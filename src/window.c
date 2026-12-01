@@ -7,6 +7,7 @@
 #include "anim.h"
 #include "perf.h"
 #include "qrscan.h"
+#include "qrmark.h"
 #include "countdown.h"
 #include "ui.h"
 #include "input.h"
@@ -177,12 +178,14 @@ void window_hide(App *a)
 
 void window_hide_now(App *a)
 {
+    qrmark_hide();
     a->visible = 0; a->hover = 0; a->anim.expanded = 0; a->dirty = 1;
     ShowWindow(a->hwnd, SW_HIDE);
 }
 
 void window_quit(App *a)
 {
+    qrmark_hide();
     if (anim_trans_kind(&a->anim) == ANIM_ACT_QUIT) return;
     if (!a->visible) { PostQuitMessage(0); return; }
     trans_clear_notify(a);
@@ -225,11 +228,16 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         a->dirty = 1;
         return 0;
     case WM_APP_QRS_DONE:
-        qrs_on_done(&a->qrscan, lp);
-        a->dirty = 1;
+        qrs_on_done(&a->qrscan, a, lp);
+        qrmark_show(a, a->qrscan.items, a->qrscan.count);
+        return 0;
+    case WM_APP_QRS_PICK:
+        qrmark_hide();
+        if (lp > 0) qrs_pick(&a->qrscan, a, (int)lp - 1);
         return 0;
     case WM_DPICHANGED:
         /* 低字 = 新 DPI X； lParam = 系统建议的新窗口矩形。 */
+        qrmark_hide();
         window_apply_dpi(a, hwnd, LOWORD(wp), (const RECT *)lp);
         return 0;
     case WM_APP_BALLOON_SIGNAL:

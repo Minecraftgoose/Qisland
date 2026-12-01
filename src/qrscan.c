@@ -6,9 +6,36 @@
 #include "icons.h"
 #include "clip.h"
 #include "notify.h"
+#include "qrmark.h"
 #include "vendor/quirc.h"
 
 #define QRS_MAX_PIXELS   20000000
+#define QRS_SETTLE_MS    90
+#define QRS_RETRY_THRESH 128
+
+typedef HRESULT (WINAPI *PFN_DWMFLUSH)(void);
+
+/* 整窗透明提交后强制桌面合成，BitBlt 才拿得到没有岛的新帧 */
+static void flush_desktop(void)
+{
+    HMODULE m = GetModuleHandleW(L"dwmapi.dll");
+    PFN_DWMFLUSH f;
+    if (!m) {
+        m = LoadLibraryW(L"dwmapi.dll");
+        if (!m) return;
+    }
+    f = (PFN_DWMFLUSH)(void *)GetProcAddress(m, "DwmFlush");
+    if (f) f();
+}
+
+/* 同步把画布清空成全透明帧，窗口位置不变且立即生效 */
+static void blank_canvas(App *a)
+{
+    Canvas *c = &a->canvas;
+    if (!c->outBits || c->W <= 0 || c->dibH <= 0) return;
+    ZeroMemory(c->outBits, (size_t)c->W * (size_t)c->dibH * 4);
+    canvas_present(c, a->hwnd);
+}
 
 /* 工作线程只填这份独立内存，主线程收到完成消息后接管 */
 typedef struct {
@@ -155,7 +182,8 @@ void qrs_init(QrScan *q)
 void qrs_shutdown(QrScan *q) { (void)q; }
 
 /* 灰度图交给 quirc，把能解码的码按位置写进结果 */
-static void qrs_collect(QrsResult *res, uint8_t *gray, int W, int H, int vx, int vy)
+static void qrs_collect(QrsResult *res, uint8_t *gray, int W, int H, int vx, int vy,
+                        int threshold)
 {
     int bw, bh, n, i, j;
     struct quirc *qr;
@@ -166,7 +194,13 @@ static void qrs_collect(QrsResult *res, uint8_t *gray, int W, int H, int vx, int
     if (quirc_resize(qr, W, H) < 0) { quirc_destroy(qr); return; }
     img = quirc_begin(qr, &bw, &bh);
     if (!img || bw != W || bh != H) { quirc_destroy(qr); return; }
-    memcpy(img, gray, (size_t)W * (size_t)H);
+    if (threshold > 0) {
+        size_t k, total = (size_t)W * (size_t)H;
+        for (k = 0; k < total; k++)
+            img[k] = (uint8_t)(gray[k] < threshold ? 0 : 255);
+    } else {
+        memcpy(img, gray, (size_t)W * (size_t)H);
+    }
     quirc_end(qr);
 
     n = quirc_count(qr);
@@ -214,35 +248,57 @@ static DWORD WINAPI qrs_thread(LPVOID arg)
     free(job);
     res = (QrsResult *)calloc(1, sizeof(*res));
     if (!res) return 0;
+    flush_desktop();
+    Sleep(QRS_SETTLE_MS);
+    flush_desktop();
     gray = capture_gray(&W, &H, &vx, &vy);
     if (gray) {
-        qrs_collect(res, gray, W, H, vx, vy);
+        qrs_collect(res, gray, W, H, vx, vy, 0);
+        if (res->count == 0)
+            qrs_collect(res, gray, W, H, vx, vy, QRS_RETRY_THRESH);
         free(gray);
     }
     if (!PostMessageW(hwnd, WM_APP_QRS_DONE, 0, (LPARAM)res)) free(res);
     return 0;
 }
 
-void qrs_start(QrScan *q, HWND hwnd)
+void qrs_start(QrScan *q, App *a)
 {
     QrsJob *job;
     HANDLE th;
 
     if (q->busy) return;
+    qrmark_hide();
     job = (QrsJob *)calloc(1, sizeof(*job));
     if (!job) return;
-    job->hwnd = hwnd;
+    job->hwnd = a->hwnd;
+
+    q->savedExpanded = a->anim.expanded;
+    q->savedExp = a->anim.exp;
+    /* 直接落到胶囊，不走弹簧，抓屏时岛不再盖住二维码 */
+    a->anim.expanded = 0;
+    a->anim.exp = 0.0;
+    a->anim.expV = 0.0;
+    ui_render(a);
+    blank_canvas(a);
     q->busy = 1;
+    q->capturing = 1;
+
     th = CreateThread(NULL, 0, qrs_thread, job, 0, NULL);
     if (!th) {
         free(job);
+        a->anim.expanded = q->savedExpanded;
+        a->anim.exp = q->savedExpanded ? 1.0 : 0.0;
+        a->anim.expV = 0.0;
         q->busy = 0;
+        q->capturing = 0;
+        ui_render(a);
         return;
     }
     CloseHandle(th);
 }
 
-void qrs_on_done(QrScan *q, LPARAM lp)
+void qrs_on_done(QrScan *q, App *a, LPARAM lp)
 {
     QrsResult *res = (QrsResult *)lp;
     if (!res) return;
@@ -253,8 +309,15 @@ void qrs_on_done(QrScan *q, LPARAM lp)
         memcpy(q->items, res->items,
                (size_t)res->count * sizeof(q->items[0]));
     q->count = res->count;
-    q->busy = 0;
     free(res);
+
+    a->anim.expanded = q->savedExpanded;
+    a->anim.exp = q->savedExpanded ? 1.0 : 0.0;
+    a->anim.expV = 0.0;
+    q->capturing = 0;
+    q->busy = 0;
+    ui_render(a);
+    a->dirty = 1;
 }
 
 /* 列表几何与显示行同源，绘制、命中、滚轮共用 */
@@ -327,12 +390,8 @@ void qrs_scroll(QrScan *q, int rows)
     q->top = qs_iclamp(q->top + rows, 0, maxTop);
 }
 
-void qrs_click(QrScan *q, App *a, const QrsBoxes *b, int x, int y)
+void qrs_pick(QrScan *q, App *a, int idx)
 {
-    int row, idx;
-    row = qrs_hover_row(q, a, b, x, y);
-    if (row < 0) return;
-    idx = q->top + row;
     if (idx < 0 || idx >= q->count) return;
     q->selected = idx;
     if (q->items[idx].isUrl)
@@ -344,6 +403,16 @@ void qrs_click(QrScan *q, App *a, const QrsBoxes *b, int x, int y)
                        L"内容已复制到剪贴板", 5000);
     }
     a->dirty = 1;
+}
+
+void qrs_click(QrScan *q, App *a, const QrsBoxes *b, int x, int y)
+{
+    int row, idx;
+    row = qrs_hover_row(q, a, b, x, y);
+    if (row < 0) return;
+    idx = q->top + row;
+    if (idx < 0 || idx >= q->count) return;
+    qrs_pick(q, a, idx);
 }
 
 void qrs_draw(QrScan *q, App *a, const QrsBoxes *b, double k)

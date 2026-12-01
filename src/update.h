@@ -71,21 +71,11 @@ int  update_state(void);
 int  update_progress_permille(void);
 DWORD update_progress_bytes(void);
 
-/* WinINet 流式下载：进度直接 PostMessage 回主线程 */
-int  qi_download_file(const char *url, const WCHAR *dst, DWORD *status,
-                      char **errBody, int *errLen, DWORD *winerr,
-                      WCHAR *winext, int winextN,
-                      volatile PVOID *inetSlot, volatile PVOID *urlSlot,
-                      volatile LONG *abort, HWND hwnd);
-
 /* WinHTTP 兜底放在独立翻译单元：wininet.h 与 winhttp.h 的 typedef 冲突 */
 int  qi_winhttp_get(const WCHAR *url, const WCHAR *headers,
                     char **out, int *plen, DWORD *status,
                     volatile LONG *abort, volatile PVOID *reqSlot,
                     DWORD tmo);
-int  qi_winhttp_download(const WCHAR *url, const WCHAR *dst, DWORD *status,
-                         volatile LONG *abort, volatile PVOID *reqSlot,
-                         DWORD tmo, HWND hwnd);
 void qi_winhttp_abort(volatile PVOID *reqSlot);
 
 #endif /* QISLAND_UPDATE_H */

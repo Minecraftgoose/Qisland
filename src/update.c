@@ -5,6 +5,7 @@
 #include "version.h"
 #include "notify.h"
 #include "icons.h"
+#include "dl_engine.h"
 
 #include <wininet.h>       /* 本翻译单元只用 WinINet； WinHTTP 在另一个 TU */
 #include <wchar.h>
@@ -714,45 +715,31 @@ static void finish_ctx(UpdCtx *c)
     if (!timedOut) InterlockedExchange(&g_busy, 0);
 }
 
-/* 一条地址先走 WinINet，握手不上再走系统自带的 WinHTTP */
-static int dl_once(UpdCtx *c, const char *url, DWORD *st, DWORD *wst,
-                   char **body, int *blen, DWORD *we, WCHAR *ext, int extN)
+/* 引擎回报字节数换算成千分比，沿用更新页那条进度条 */
+static void upd_progress_cb(void *ctx, LONGLONG done, LONGLONG total, int threads)
 {
-    WCHAR wurl[2048];
-    MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 2048);
-    *st = 0; *wst = 0; *we = 0;
-    ext[0] = 0;
-    if (qi_download_file(url, c->setup, st, body, blen, we, ext, extN,
-                         &c->slots.inet, &c->slots.url,
-                         &c->slots.abort, c->hwnd))
-        return 1;
-    if (READ(&c->slots.abort)) return 0;
-    return qi_winhttp_download(wurl, c->setup, wst,
-                               &c->slots.abort, &c->slots.whReq,
-                               UPD_DL_RECV_MS, c->hwnd);
+    UpdCtx *c = (UpdCtx *)ctx;
+    int pm = (total > 0) ? (int)((done * 1000) / total) : 0;
+    (void)threads;
+    if (pm > 1000) pm = 1000;
+    PostMessageW(c->hwnd, WM_APP_UPDATE_PROGRESS, (WPARAM)pm,
+                 (LPARAM)(DWORD)(done & 0xFFFFFFFF));
 }
 
 static DWORD WINAPI upd_dl_thread(LPVOID arg)
 {
     UpdCtx *c = (UpdCtx *)arg;
-    WCHAR ext[512] = L"";
-    DWORD st = 0, wst = 0, we = 0;
-    char *body = NULL;
-    const char *used = c->url;
-    int blen = 0, ok = 0, i;
+    const char *src[2];
+    char err[DL_ERR_CHARS] = "";
+    int ok;
     UpdMsg *m;
 
     net_begin(c, 2);
-    /* 加速节点限流或返回落地页时，再用官方直链试一遍 */
-    for (i = 0; i < 2; i++) {
-        used = i ? c->direct : c->url;
-        free(body);
-        body = NULL;
-        blen = 0;
-        ok = dl_once(c, used, &st, &wst, &body, &blen, &we, ext, 512);
-        if (ok || READ(&c->slots.abort)) break;
-        PostMessageW(c->hwnd, WM_APP_UPDATE_PROGRESS, 0, 0);
-    }
+    src[0] = c->url;       /* gh-proxy 加速 */
+    src[1] = c->direct;    /* 官方直链 */
+    ok = dl_fetch(src, 2, c->setup, DL_KIND_UPDATE, DL_VAL_PE,
+                  L"更新安装包", &c->slots.abort,
+                  upd_progress_cb, c, err, sizeof(err));
     net_end(c);
 
     if (!READ(&c->timedOut) && !READ(&g_shutdown)) {
@@ -768,15 +755,13 @@ static DWORD WINAPI upd_dl_thread(LPVOID arg)
                 wcsncpy(m->setup, c->setup, 1023);
                 m->setup[1023] = 0;
             } else {
-                if (!st) st = wst;
-                set_raw(m, used == c->direct ? L"下载（官方直链）" : L"下载（加速）",
-                        st, body, blen, used, we, ext);
-                m->kind = UPD_KIND_DLERROR;
+                WCHAR werr[DL_ERR_CHARS];
+                MultiByteToWideChar(CP_UTF8, 0, err, -1, werr, DL_ERR_CHARS);
+                set_info(m, UPD_KIND_DLERROR, L"下载失败", werr);
             }
             post_result(c->hwnd, m);
         }
     }
-    free(body);
     finish_ctx(c);
     return 0;
 }

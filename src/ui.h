@@ -6,6 +6,7 @@
 #include "note.h"
 #include "clip.h"
 #include "qrscan.h"
+#include "dlui.h"
 
 enum {
     H_NONE = 0,
@@ -39,7 +40,12 @@ enum {
     H_ABOUT_REPO,     /* 关于页仓库链接：点击用系统默认浏览器打开 */
     H_PERF_MEM_RING,  /* 性能页内存圆环：点击整理系统内存 */
     H_QRS_SCAN,       /* 扫码中岛：扫描屏幕 */
-    H_QRS_LIST        /* 扫码中岛：结果列表，行号由坐标算 */
+    H_QRS_LIST,        /* 扫码中岛：结果列表，行号由坐标算 */
+    H_DL_URL,          /* 下载器中岛：下载地址输入框 */
+    H_DL_PATH,         /* 下载器中岛：保存位置输入框 */
+    H_DL_PICK,         /* 下载器中岛：选择保存位置 */
+    H_DL_START,        /* 下载器中岛：开始下载 / 进度按钮 */
+    H_DL_LIST          /* 下载器中岛：全局任务列表 */
 };
 
 typedef struct { RECT rc; int id; } HitRect;
@@ -49,7 +55,7 @@ typedef struct {
     int     view;
     int     mode;          /* 0 计时器 / 1 双滑块 */
     int     hoverSeg;      /* 1 / 0=HH / 1=MM / 2=SS，仅用于视觉高亮 */
-    HitRect hits[16];
+    HitRect hits[24];
     int     hitN;
     RECT    wheelRect;
     RECT    hdotsRect;        /* 底部横向圆点命中区（非横向组时为 0） */
@@ -66,6 +72,7 @@ void  ui_note_box(const App *a, NoteBox *box);
 void  ui_clip_box(const App *a, ClipBox *box);
 void  ui_clip_clear_box(const App *a, ClipBox *box);
 void  ui_qrs_boxes(const App *a, QrsBoxes *box);
+void  ui_dl_boxes(const App *a, DlBoxes *box);
 void  ui_notify_boxes(const App *a, DBoxNotify *body, DBoxNotify *close);
 
 double ui_dots_pitch(double cardH, double u);

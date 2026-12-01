@@ -63,6 +63,7 @@ jobs:
           update: true
           install: >-
             mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-curl
             mingw-w64-x86_64-nsis
 
       - name: make bulid list
@@ -88,14 +89,15 @@ jobs:
           test -f "$S/源码/src/qrmark.c"
           test -f "$S/源码/src/qrrescue.c"
           test -f "$S/源码/src/font_dl.c"
-          test -f "$S/源码/src/vendor/miniz.c"
+          test -f "$S/源码/src/dl_engine.c"
+          test -f "$S/源码/src/dlui.c"
           test -f "$S/源码/nsis/Qisland.nsi"
           test -f "$S/软件/Qisland/assets/fa-solid-900.ttf"
           test -f "$S/软件/Qisland/assets/notice.wav"
           for f in ATTRIBUTION.txt Font-Awesome-Free-License.txt \
                    MIT-lunar-javascript.txt NOTICE-lunar-calendar.txt \
                    OPPO-Sans-4.0-License-Notice.txt ISC-quirc.txt \
-                   MIT-miniz.txt; do
+                   LICENSE-libcurl.txt; do
             test -f "$S/软件/Qisland/LICENSES/$f"
           done
           test -f "$S/软件/Qisland/LICENSE"
@@ -126,7 +128,7 @@ jobs:
               return ver, f"{a}.{b}.{c}.{d}", f"{a},{b},{c},{d}", bool(re.search(r"[-+]", m.group(5)))
 
           cur = re.search(r'QI_VERSION_STR\s+"([^"]+)"', open(vh, encoding="utf-8").read())
-          current = cur.group(1) if cur else "0.3.7"
+          current = cur.group(1) if cur else "0.3.7.1"
           ref = os.environ.get("GITHUB_REF", "")
           tag = os.environ.get("INPUT_TAG", "").strip() or (
               ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "")
@@ -175,6 +177,24 @@ jobs:
           test -s Qisland.exe
           cp Qisland.exe "../../软件/Qisland/Qisland.exe"
           ls -l "../../软件/Qisland/Qisland.exe"
+
+      - name: bundle runtime DLLs
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd "_release/Qisland/软件/Qisland"
+          for round in 1 2 3 4 5 6; do
+            for f in Qisland.exe *.dll; do
+              [ -f "$f" ] || continue
+              objdump -p "$f" | sed -n 's/.*DLL Name: //p' | tr -d '\r' | while read -r dep; do
+                if [ -f "/mingw64/bin/$dep" ] && [ ! -f "$dep" ]; then
+                  cp "/mingw64/bin/$dep" .
+                fi
+              done
+            done
+          done
+          test -f libcurl-4.dll
+          ls -1 *.dll
 
       - name: build NSIS
         shell: msys2 {0}

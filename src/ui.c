@@ -35,6 +35,7 @@ typedef struct {
     DBox clip, clipClear;                 /* 剪贴板历史内容区 / 清空图标 */
     DBox memRing;                         /* 性能页内存圆环：与 perf_draw 同源 */
     QrsBoxes qrs;                         /* 扫码中岛：绘制与命中同源 */
+    DlBoxes dl;                            /* 下载器中岛：绘制与命中同源 */
     double dotsPitch;                     /* 横点间距（= 竖点间距，带密集上限） */
     DBox notify, notifyClose;             /* 即时通知卡片本体 / 右上角关闭 */
     SetBoxes set;                         /* 设置页：绘制与命中同源的稳定几何 */
@@ -50,6 +51,7 @@ static int clip_view(int v)  { return cards_draw(v) == DRAW_CLIP; }
 static int date_view(int v)  { return cards_draw(v) == DRAW_DATE; }
 static int settings_view(int v) { return cards_draw(v) == DRAW_SETTINGS; }
 static int qrs_view(int v)      { return cards_draw(v) == DRAW_QRS; }
+static int dl_view(int v)       { return cards_draw(v) == DRAW_DL; }
 
 static int hdots_on(int v)
 {
@@ -96,6 +98,13 @@ static int hdots_slot(const Boxes *b, int n, int x)
 }
 
 static DBox s2d(SBox s)
+{
+    DBox d;
+    d.x = s.x; d.y = s.y; d.w = s.w; d.h = s.h;
+    return d;
+}
+
+static DBox d2d(DlBoxR s)
 {
     DBox d;
     d.x = s.x; d.y = s.y; d.w = s.w; d.h = s.h;
@@ -191,6 +200,16 @@ static void compute(App *a, double W, double H, Boxes *b)
     b->qrs.btn    = (QrsBox){ L0 + 0.105 * W0, H0 * 0.175, 0.290 * W0, H0 * 0.125 };
     b->qrs.status = (QrsBox){ L0 + 0.420 * W0, H0 * 0.175, 0.475 * W0, H0 * 0.125 };
     b->qrs.list   = (QrsBox){ L0 + 0.105 * W0, H0 * 0.335, 0.790 * W0, H0 * 0.540 };
+
+    /* 下载器中岛：标题 / 两行输入 / 进度按钮 / 全局任务列表 */
+    b->dl.title     = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.030, 0.790 * W0, H0 * 0.100 };
+    b->dl.urlLabel  = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.150, 0.155 * W0, H0 * 0.105 };
+    b->dl.urlEdit   = (DlBoxR){ L0 + 0.265 * W0, H0 * 0.150, 0.630 * W0, H0 * 0.105 };
+    b->dl.pathLabel = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.275, 0.155 * W0, H0 * 0.105 };
+    b->dl.pathEdit  = (DlBoxR){ L0 + 0.265 * W0, H0 * 0.275, 0.475 * W0, H0 * 0.105 };
+    b->dl.pick      = (DlBoxR){ L0 + 0.755 * W0, H0 * 0.275, 0.140 * W0, H0 * 0.105 };
+    b->dl.start     = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.410, 0.790 * W0, H0 * 0.105 };
+    b->dl.list      = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.545, 0.790 * W0, H0 * 0.330 };
 
     b->play  = (DBox){ L + 0.865 * W, H * 0.46, 0.052 * W, H * 0.36 };
     b->reset = (DBox){ L + 0.925 * W, H * 0.46, 0.052 * W, H * 0.36 };
@@ -339,6 +358,7 @@ void ui_set_view(App *a, int v)
     v = qs_iclamp(v, 0, cards_count() - 1);
     if (v != a->ui.view) {
         if (a->note.editing) input_end(a);   /* 切档前先保存便签 */
+        dlui_blur(a);                         /* 切档前收起下载器输入焦点 */
         tooltip_hide(a);                     /* 气泡别指着上一张卡的按钮 */
         a->ui.view = v; a->dirty = 1;
         
@@ -377,6 +397,15 @@ void ui_clip_clear_box(const App *a, ClipBox *box)
     compute((App *)a, w * a->u, h * a->u, &b);
     box->x = b.clipClear.x; box->y = b.clipClear.y;
     box->w = b.clipClear.w; box->h = b.clipClear.h;
+}
+
+void ui_dl_boxes(const App *a, DlBoxes *box)
+{
+    double w, h, r;
+    Boxes b;
+    anim_geometry(&a->anim, &w, &h, &r);
+    compute((App *)a, w * a->u, h * a->u, &b);
+    *box = b.dl;
 }
 
 void ui_qrs_boxes(const App *a, QrsBoxes *box)
@@ -457,6 +486,12 @@ void ui_layout(App *a, double W, double H)
     } else if (qrs_view(a->ui.view)) {
         add_hit(u, H_QRS_SCAN, q2d(b.qrs.btn));
         add_hit(u, H_QRS_LIST, q2d(b.qrs.list));
+    } else if (dl_view(a->ui.view)) {
+        add_hit(u, H_DL_URL,   d2d(b.dl.urlEdit));
+        add_hit(u, H_DL_PATH,  d2d(b.dl.pathEdit));
+        add_hit(u, H_DL_PICK,  d2d(b.dl.pick));
+        add_hit(u, H_DL_START, d2d(b.dl.start));
+        add_hit(u, H_DL_LIST,  d2d(b.dl.list));
     } else if (empty_view(a->ui.view) || date_view(a->ui.view)) {
         /* 日期时钟页与留空卡只读，只保留最左竖条的滚轮切档热区 */
     } else {
@@ -554,6 +589,12 @@ void ui_draw(App *a, double W, double H, double k)
     /* 第二个中岛：扫描屏幕二维码，识别结果可选。 */
     if (qrs_view(a->ui.view)) {
         qrs_draw(&a->qrscan, a, &b.qrs, k);
+        return;
+    }
+
+    /* 第三个中岛：多线程下载器，全局任务面板 */
+    if (dl_view(a->ui.view)) {
+        dlui_draw(&a->dl, a, &b.dl, k);
         return;
     }
 
@@ -763,6 +804,13 @@ void ui_activate(App *a, int id, int x, int y)
     case H_QRS_SCAN:
         qrs_start(&a->qrscan, a);
         break;
+    case H_DL_URL: case H_DL_PATH: case H_DL_PICK:
+    case H_DL_START: case H_DL_LIST: {
+        DlBoxes db;
+        ui_dl_boxes(a, &db);
+        dlui_click(&a->dl, a, &db, x, y);
+        break;
+    }
     case H_QRS_LIST: {
         QrsBoxes qb;
         ui_qrs_boxes(a, &qb);
@@ -997,6 +1045,26 @@ static void wheel_core(App *a, int delta, int horiz)
         return;
     }
 
+    /* 下载器任务列表：悬浮在列表上时滚轮翻行 */
+    if (dl_view(a->ui.view)) {
+        DlBoxes db;
+        ui_dl_boxes(a, &db);
+        if (c.x >= db.list.x && c.x < db.list.x + db.list.w &&
+            c.y >= db.list.y && c.y < db.list.y + db.list.h) {
+            a->wheelAccum += delta;
+            while (a->wheelAccum >= WHEEL_DELTA ||
+                   a->wheelAccum <= -WHEEL_DELTA) {
+                int st = a->wheelAccum > 0 ? 1 : -1;
+                a->wheelAccum -= st * WHEEL_DELTA;
+                dlui_scroll(&a->dl, a, -st);
+                a->dirty = 1;
+            }
+        } else {
+            a->wheelAccum = 0;
+        }
+        return;
+    }
+
     if (settings_view(a->ui.view) &&
         (settings_tab(&a->settings) == SET_TAB_ABOUT ||
          settings_tab(&a->settings) == SET_TAB_UPDATE)) {
@@ -1142,6 +1210,21 @@ void ui_poll(App *a)
         if (want) qrs_hover_row(&a->qrscan, a, &qb, c.x, c.y);
         else a->qrscan.hoverRow = -1;
         if (a->qrscan.hoverRow != old) a->dirty = 1;
+    }
+
+    /* 下载器中岛：输入框 / 按钮 / 列表的悬浮态 */
+    if (over && dl_view(a->ui.view) && a->anim.exp > 0.5) {
+        DlBoxes db;
+        RECT r;
+        ui_dl_boxes(a, &db);
+        ZeroMemory(&r, sizeof(r));
+        r = ui_hit_rect(a, H_DL_LIST);
+        db.list.x = r.left; db.list.y = r.top;
+        db.list.w = r.right - r.left; db.list.h = r.bottom - r.top;
+        if (dlui_hover(&a->dl, a, &db, c.x, c.y)) a->dirty = 1;
+    } else if (a->dl.hoverRow != -1 || a->dl.hoverPick || a->dl.hoverStart) {
+        a->dl.hoverRow = -1; a->dl.hoverPick = 0; a->dl.hoverStart = 0;
+        a->dirty = 1;
     }
 
     down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;

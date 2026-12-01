@@ -1,0 +1,723 @@
+/* dl_engine.c — libcurl 传输 + PCL2 风格动态分片 / 换源 / 单线程降级 */
+#include "dl_engine.h"
+#include "config.h"
+#include "version.h"
+
+#include <curl/curl.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <stdarg.h>
+
+#define DL_THREADS       4
+#define DL_MAX_CHUNKS    24
+#define DL_MIN_SPLIT     (1024LL * 1024LL)
+#define DL_SPLIT_MIN     (256LL * 1024LL)
+#define DL_CHUNK_RETRY   3
+#define DL_CONNECT_MS    20000L
+#define DL_STALL_SEC     30L
+#define DL_BUF           65536L
+
+#define READ(p) InterlockedCompareExchange((volatile LONG *)(p), 0, 0)
+#define SET(p, v) InterlockedExchange((volatile LONG *)(p), (v))
+
+enum { CH_OK = 0, CH_RETRY = 1, CH_SINGLE = 2, CH_NEXT = 3 };
+
+typedef struct {
+    LONGLONG start, end, pos;
+    int owner, done, attempts;
+} Chunk;
+
+typedef struct {
+    int      id, kind, validate, state;
+    WCHAR    label[DL_LABEL_CHARS];
+    WCHAR    dst[MAX_PATH];
+    char     src[DL_MAX_SOURCES][DL_URL_CHARS];
+    int      nsrc;
+    char     curSrc[DL_URL_CHARS];
+    char     source[DL_URL_CHARS];
+    LONGLONG total, done;
+    int      permille, speed;
+    volatile LONG threads;
+    volatile LONG cancel, stop, monitorRun;
+    int      stopReason;
+    volatile LONG *extAbort;
+    DlProgress progress;
+    void    *pctx;
+    char     err[DL_ERR_CHARS];
+    Chunk    chunks[DL_MAX_CHUNKS];
+    int      chunkN;
+} DlTask;
+
+static int finalize(DlTask *t, const WCHAR *tmp);
+
+static DlTask          g_tasks[DL_MAX_TASKS];
+static CRITICAL_SECTION g_lock;
+static volatile LONG    g_shutdown;
+static int              g_nextId = 1;
+static int              g_inited;
+
+static void err_set(DlTask *t, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    _vsnprintf(t->err, DL_ERR_CHARS - 1, fmt, ap);
+    va_end(ap);
+    t->err[DL_ERR_CHARS - 1] = 0;
+}
+
+static int cancelled(DlTask *t)
+{
+    return READ(&g_shutdown) || READ(&t->cancel) ||
+           (t->extAbort && READ(t->extAbort));
+}
+
+/* GitHub 系按 PCL2 规矩禁用多线程，加速节点不在此列 */
+static int host_no_multi(const char *url)
+{
+    const char *p = url, *e;
+    char host[128];
+    size_t n;
+    if (strncmp(p, "https://", 8) == 0) p += 8;
+    else if (strncmp(p, "http://", 7) == 0) p += 7;
+    e = strchr(p, '/');
+    n = e ? (size_t)(e - p) : strlen(p);
+    if (n >= sizeof(host)) n = sizeof(host) - 1;
+    memcpy(host, p, n);
+    host[n] = 0;
+    return strstr(host, "github.com") != NULL ||
+           strstr(host, "raw.githubusercontent.com") != NULL ||
+           strstr(host, "githubusercontent.com") != NULL;
+}
+
+static void short_host(char *out, int cap, const char *url)
+{
+    const char *p = url, *e;
+    size_t n;
+    if (strncmp(p, "https://", 8) == 0) p += 8;
+    else if (strncmp(p, "http://", 7) == 0) p += 7;
+    e = strchr(p, '/');
+    n = e ? (size_t)(e - p) : strlen(p);
+    if (n >= (size_t)cap) n = (size_t)cap - 1;
+    memcpy(out, p, n);
+    out[n] = 0;
+}
+
+/* ---------------- 探测：一次 0-0 的 Range 请求拿到总量与 Range 支持 ---------------- */
+typedef struct {
+    LONGLONG total;
+    int sawCR;
+} Probe;
+
+static size_t probe_header(char *line, size_t size, size_t n, void *user)
+{
+    Probe *p = (Probe *)user;
+    size_t len = size * n;
+    char buf[256];
+    if (len >= sizeof(buf)) len = sizeof(buf) - 1;
+    memcpy(buf, line, len);
+    buf[len] = 0;
+    if (_strnicmp(buf, "Content-Range:", 14) == 0) {
+        char *slash = strrchr(buf, '/');
+        if (slash) { p->total = _strtoui64(slash + 1, NULL, 10); p->sawCR = 1; }
+    } else if (_strnicmp(buf, "Content-Length:", 15) == 0 && !p->sawCR) {
+        p->total = _strtoui64(buf + 15, NULL, 10);
+    }
+    return size * n;
+}
+
+static size_t probe_write(char *ptr, size_t size, size_t n, void *user)
+{
+    (void)ptr; (void)user;
+    return size * n;
+}
+
+static void common_setopt(CURL *c, const char *url)
+{
+    curl_easy_setopt(c, CURLOPT_URL, url);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "Qisland/" QI_VERSION_STR);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, DL_CONNECT_MS);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, DL_STALL_SEC);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(c, CURLOPT_BUFFERSIZE, DL_BUF);
+}
+
+static int probe(DlTask *t, const char *url, LONGLONG *total, int *rangeOK,
+                 DWORD *code)
+{
+    CURL *c = curl_easy_init();
+    CURLcode res;
+    Probe p;
+    double clen = -1.0;
+    long http = 0;
+    if (!c) return 0;
+    p.total = 0; p.sawCR = 0;
+    common_setopt(c, url);
+    curl_easy_setopt(c, CURLOPT_RANGE, "0-0");
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, probe_header);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &p);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, probe_write);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, NULL);
+    res = curl_easy_perform(c);
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
+    curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD, &clen);
+    curl_easy_cleanup(c);
+    *code = (DWORD)http;
+    if (*code >= 400 || (res != CURLE_OK && http == 0)) {
+        err_set(t, "[阶段] 探测\n[HTTP] %lu\n[URL] %s\n[CURL] %s\n",
+                (unsigned long)http, url, curl_easy_strerror(res));
+        return 0;
+    }
+    if (http == 206 && p.sawCR && p.total > 0) {
+        *total = p.total; *rangeOK = 1; return 1;
+    }
+    *total = (clen > 0.0) ? (LONGLONG)clen : 0;
+    *rangeOK = 0;
+    if (*total <= 0) {
+        err_set(t, "[阶段] 探测\n[HTTP] %lu\n[URL] %s\n[响应] 无 Content-Length，转单线程\n",
+                (unsigned long)http, url);
+    }
+    return 1;
+}
+
+/* ---------------- 单线程 ---------------- */
+typedef struct { DlTask *t; FILE *fp; LONGLONG n; } SingleW;
+
+static size_t single_write(char *ptr, size_t size, size_t n, void *user)
+{
+    SingleW *w = (SingleW *)user;
+    size_t len = size * n;
+    size_t wr = fwrite(ptr, 1, len, w->fp);
+    EnterCriticalSection(&g_lock);
+    w->t->done += (LONGLONG)wr;
+    LeaveCriticalSection(&g_lock);
+    w->n += (LONGLONG)wr;
+    return wr == len ? len : 0;
+}
+
+static int run_single(DlTask *t, const char *url)
+{
+    WCHAR tmp[MAX_PATH];
+    CURL *c;
+    CURLcode res;
+    SingleW w;
+    long http = 0;
+    int ok = 0;
+    wcsncpy(tmp, t->dst, MAX_PATH - 1);
+    tmp[MAX_PATH - 1] = 0;
+    wcscat(tmp, L".tmp");
+    w.fp = _wfopen(tmp, L"wb");
+    if (!w.fp) { err_set(t, "[阶段] 落盘\n[Win32] %lu\n", (unsigned long)GetLastError()); return 0; }
+    w.t = t; w.n = 0;
+    c = curl_easy_init();
+    if (c) {
+        common_setopt(c, url);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, single_write);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, &w);
+        res = curl_easy_perform(c);
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
+        curl_easy_cleanup(c);
+        ok = (res == CURLE_OK && http == 200);
+        if (!ok) err_set(t, "[阶段] 下载（单线程）\n[HTTP] %lu\n[URL] %s\n[CURL] %s\n",
+                         (unsigned long)http, url, curl_easy_strerror(res));
+    }
+    fclose(w.fp);
+    if (ok && t->total > 0 && w.n != t->total) {
+        err_set(t, "[阶段] 校验\n[响应] 长度 %I64d / 期望 %I64d\n", w.n, t->total);
+        ok = 0;
+    }
+    if (!ok) { DeleteFileW(tmp); return 0; }
+    return finalize(t, tmp);
+}
+
+/* ---------------- 多线程：PCL2 动态分片 ---------------- */
+typedef struct { DlTask *t; int ci; FILE *fp; int cut; } ChunkW;
+
+static size_t chunk_write(char *ptr, size_t size, size_t n, void *user)
+{
+    ChunkW *w = (ChunkW *)user;
+    size_t len = size * n, wr;
+    LONGLONG left;
+    Chunk *ch;
+    EnterCriticalSection(&g_lock);
+    ch = &w->t->chunks[w->ci];
+    left = ch->end - ch->pos + 1;
+    if (left <= 0) { w->cut = 1; LeaveCriticalSection(&g_lock); return 0; }
+    if ((LONGLONG)len > left) { len = (size_t)left; w->cut = 1; }
+    wr = fwrite(ptr, 1, len, w->fp);
+    ch->pos += (LONGLONG)wr;
+    w->t->done += (LONGLONG)wr;
+    LeaveCriticalSection(&g_lock);
+    if (wr != len) return 0;
+    return w->cut ? 0 : size * n;
+}
+
+static void part_path(DlTask *t, int ci, WCHAR *out, int cap)
+{
+    _snwprintf(out, cap, L"%s.p%d", t->dst, ci);
+    out[cap - 1] = 0;
+}
+
+static int claim_chunk(DlTask *t, int wid)
+{
+    int i, best = -1, ni, allDone = 1;
+    LONGLONG rem, bestRem = 0, take, ns;
+    int rc = -1;
+    EnterCriticalSection(&g_lock);
+    if (READ(&t->stop)) { LeaveCriticalSection(&g_lock); return -1; }
+    for (i = 0; i < t->chunkN; i++)
+        if (!t->chunks[i].done && t->chunks[i].owner == -1) {
+            rem = t->chunks[i].end - t->chunks[i].pos + 1;
+            if (rem > bestRem) { bestRem = rem; best = i; }
+        }
+    if (best >= 0) {
+        t->chunks[best].owner = wid;
+        rc = best;
+        goto out;
+    }
+    for (i = 0; i < t->chunkN; i++)
+        if (!t->chunks[i].done) allDone = 0;
+    if (allDone) { SET(&t->stop, 1); t->stopReason = CH_OK; goto out; }
+    best = -1; bestRem = DL_SPLIT_MIN - 1;
+    for (i = 0; i < t->chunkN; i++)
+        if (!t->chunks[i].done && t->chunks[i].owner != wid) {
+            rem = t->chunks[i].end - t->chunks[i].pos + 1;
+            if (rem > bestRem) { bestRem = rem; best = i; }
+        }
+    if (best >= 0 && t->chunkN < DL_MAX_CHUNKS) {
+        take = bestRem * 40 / 100;
+        if (take < DL_SPLIT_MIN) take = DL_SPLIT_MIN;
+        if (take > bestRem) take = bestRem;
+        ns = t->chunks[best].end - take + 1;
+        ni = t->chunkN++;
+        t->chunks[ni].start = ns;
+        t->chunks[ni].end = t->chunks[best].end;
+        t->chunks[ni].pos = ns;
+        t->chunks[ni].owner = wid;
+        t->chunks[ni].done = 0;
+        t->chunks[ni].attempts = 0;
+        t->chunks[best].end = ns - 1;
+        rc = ni;
+    }
+out:
+    LeaveCriticalSection(&g_lock);
+    return rc;
+}
+
+static int fetch_chunk(DlTask *t, int ci, const char *url)
+{
+    WCHAR part[MAX_PATH];
+    char range[64];
+    CURL *c;
+    CURLcode res;
+    ChunkW w;
+    LONGLONG start, end, got;
+    long http = 0;
+
+    EnterCriticalSection(&g_lock);
+    start = t->chunks[ci].pos;
+    end = t->chunks[ci].end;
+    got = t->chunks[ci].pos;
+    LeaveCriticalSection(&g_lock);
+    if (start > end) return CH_OK;
+
+    part_path(t, ci, part, MAX_PATH);
+    w.fp = _wfopen(part, L"ab");
+    if (!w.fp) return CH_NEXT;
+    w.t = t; w.ci = ci; w.cut = 0;
+    _snprintf(range, sizeof(range), "%I64d-%I64d", start, end);
+    range[sizeof(range) - 1] = 0;
+    c = curl_easy_init();
+    if (!c) { fclose(w.fp); return CH_NEXT; }
+    common_setopt(c, url);
+    curl_easy_setopt(c, CURLOPT_RANGE, range);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, chunk_write);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &w);
+    res = curl_easy_perform(c);
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
+    curl_easy_cleanup(c);
+    fclose(w.fp);
+
+    EnterCriticalSection(&g_lock);
+    got = t->chunks[ci].pos;
+    LeaveCriticalSection(&g_lock);
+
+    if (http == 200 || http == 416) return CH_SINGLE;
+    if (http >= 400) return CH_NEXT;
+    if (got >= end + 1) return CH_OK;
+    if (res != CURLE_OK && !w.cut) return CH_RETRY;
+    return CH_RETRY;
+}
+
+typedef struct { DlTask *t; int wid; } WorkerArg;
+
+static DWORD WINAPI worker(LPVOID arg)
+{
+    WorkerArg wa = *(WorkerArg *)arg;
+    DlTask *t = wa.t;
+    int wid = wa.wid;
+    free(arg);
+    EnterCriticalSection(&g_lock); t->threads++; LeaveCriticalSection(&g_lock);
+    for (;;) {
+        int ci, r;
+        if (cancelled(t) || READ(&t->stop)) break;
+        ci = claim_chunk(t, wid);
+        if (ci < 0) { Sleep(12); continue; }
+        r = fetch_chunk(t, ci, t->curSrc);
+        EnterCriticalSection(&g_lock);
+        t->chunks[ci].owner = -1;
+        if (r == CH_OK) {
+            t->chunks[ci].done = 1;
+        } else if (r == CH_SINGLE || r == CH_NEXT) {
+            t->stopReason = r; SET(&t->stop, 1);
+        } else {
+            t->chunks[ci].attempts++;
+            if (t->chunks[ci].attempts >= DL_CHUNK_RETRY) {
+                t->stopReason = CH_NEXT; SET(&t->stop, 1);
+            }
+        }
+        LeaveCriticalSection(&g_lock);
+        if (READ(&t->stop)) break;
+    }
+    EnterCriticalSection(&g_lock); t->threads--; LeaveCriticalSection(&g_lock);
+    return 0;
+}
+
+static void drop_parts(DlTask *t)
+{
+    int i;
+    WCHAR part[MAX_PATH];
+    for (i = 0; i < DL_MAX_CHUNKS; i++) {
+        part_path(t, i, part, MAX_PATH);
+        DeleteFileW(part);
+    }
+}
+
+static int merge_parts(DlTask *t, WCHAR *tmp, int cap)
+{
+    int order[DL_MAX_CHUNKS], i, j, n = t->chunkN;
+    WCHAR part[MAX_PATH];
+    FILE *out, *in;
+    LONGLONG expect = 0;
+    for (i = 0; i < n; i++) order[i] = i;
+    for (i = 0; i < n - 1; i++)
+        for (j = i + 1; j < n; j++)
+            if (t->chunks[order[j]].start < t->chunks[order[i]].start) {
+                int z = order[i]; order[i] = order[j]; order[j] = z;
+            }
+    for (i = 0; i < n; i++) {
+        Chunk *ch = &t->chunks[order[i]];
+        if (ch->pos != ch->end + 1 || ch->start != expect) return 0;
+        expect = ch->end + 1;
+    }
+    if (expect != t->total) return 0;
+    wcsncpy(tmp, t->dst, cap - 1);
+    tmp[cap - 1] = 0;
+    wcscat(tmp, L".tmp");
+    out = _wfopen(tmp, L"wb");
+    if (!out) return 0;
+    for (i = 0; i < n; i++) {
+        LONGLONG need = t->chunks[order[i]].end - t->chunks[order[i]].start + 1;
+        char buf[65536];
+        size_t rd;
+        part_path(t, order[i], part, MAX_PATH);
+        in = _wfopen(part, L"rb");
+        if (!in) { fclose(out); DeleteFileW(tmp); return 0; }
+        while (need > 0 && (rd = fread(buf, 1, (size_t)(need > 65536 ? 65536 : need), in)) > 0) {
+            fwrite(buf, 1, rd, out);
+            need -= (LONGLONG)rd;
+        }
+        fclose(in);
+        if (need != 0) { fclose(out); DeleteFileW(tmp); return 0; }
+    }
+    fclose(out);
+    return 1;
+}
+
+static int validate_file(DlTask *t, const WCHAR *p)
+{
+    HANDLE h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    LARGE_INTEGER sz;
+    unsigned char sig[4] = { 0 };
+    DWORD got = 0;
+    int ok;
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    sz.QuadPart = 0;
+    GetFileSizeEx(h, &sz);
+    ReadFile(h, sig, 4, &got, NULL);
+    CloseHandle(h);
+    if (t->validate == DL_VAL_PE)
+        ok = (got >= 2 && sig[0] == 'M' && sig[1] == 'Z' &&
+              sz.QuadPart >= 65536);
+    else if (t->validate == DL_VAL_TTF)
+        ok = (got == 4 && sig[0] == 0x00 && sig[1] == 0x01 &&
+              sig[2] == 0x00 && sig[3] == 0x00 && sz.QuadPart >= 1048576);
+    else
+        ok = (sz.QuadPart > 0);
+    return ok;
+}
+
+static int finalize(DlTask *t, const WCHAR *tmp)
+{
+    if (!validate_file(t, tmp)) {
+        err_set(t, "[阶段] 校验\n[响应] 文件头或体积不符\n[URL] %s\n", t->curSrc);
+        DeleteFileW(tmp);
+        return 0;
+    }
+    if (!MoveFileExW(tmp, t->dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        err_set(t, "[阶段] 落盘\n[Win32] %lu\n", (unsigned long)GetLastError());
+        DeleteFileW(tmp);
+        return 0;
+    }
+    return 1;
+}
+
+static int run_multi(DlTask *t, const char *url, LONGLONG total)
+{
+    HANDLE th[DL_THREADS];
+    WCHAR tmp[MAX_PATH];
+    int i, ok = 0, reason;
+    t->chunkN = 1;
+    ZeroMemory(t->chunks, sizeof(t->chunks));
+    t->chunks[0].start = 0;
+    t->chunks[0].end = total - 1;
+    t->chunks[0].pos = 0;
+    t->chunks[0].owner = -1;
+    SET(&t->stop, 0);
+    t->stopReason = CH_OK;
+    t->threads = 0;
+    drop_parts(t);
+    for (i = 0; i < DL_THREADS; i++) {
+        WorkerArg *wa = (WorkerArg *)malloc(sizeof(*wa));
+        if (!wa) { t->stopReason = CH_NEXT; SET(&t->stop, 1); th[i] = NULL; continue; }
+        wa->t = t; wa->wid = i;
+        th[i] = CreateThread(NULL, 0, worker, wa, 0, NULL);
+        if (!th[i]) { free(wa); t->stopReason = CH_NEXT; SET(&t->stop, 1); }
+    }
+    for (i = 0; i < DL_THREADS; i++)
+        if (th[i]) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+    reason = t->stopReason;
+    if (reason == CH_OK && !cancelled(t) &&
+        merge_parts(t, tmp, MAX_PATH)) {
+        drop_parts(t);
+        ok = finalize(t, tmp);
+    } else {
+        drop_parts(t);
+    }
+    SET(&t->threads, 0);
+    return ok ? CH_OK : (reason == CH_SINGLE ? CH_SINGLE : CH_NEXT);
+}
+
+/* ---------------- 进度监视 ---------------- */
+static DWORD WINAPI monitor(LPVOID arg)
+{
+    DlTask *t = (DlTask *)arg;
+    LONGLONG last = 0;
+    DWORD lastT = GetTickCount();
+    while (READ(&t->monitorRun)) {
+        DWORD now;
+        LONGLONG done, total;
+        volatile LONG threads;
+        Sleep(100);
+        EnterCriticalSection(&g_lock);
+        done = t->done; total = t->total; threads = t->threads;
+        LeaveCriticalSection(&g_lock);
+        now = GetTickCount();
+        if (now > lastT) {
+            LONGLONG d = done - last;
+            if (d < 0) d = 0;
+            t->speed = (int)((d * 1000) / (LONGLONG)(now - lastT));
+        }
+        last = done; lastT = now;
+        t->permille = (total > 0 && done > 0)
+            ? (int)((done * 1000) / total) : 0;
+        if (t->permille > 1000) t->permille = 1000;
+        if (t->progress) t->progress(t->pctx, done, total, threads);
+    }
+    return 0;
+}
+
+static int attempt(DlTask *t, const char *url, int allowMulti)
+{
+    LONGLONG total = 0;
+    int rangeOK = 0, r;
+    DWORD code = 0;
+    EnterCriticalSection(&g_lock);
+    t->done = 0; t->permille = 0; t->speed = 0;
+    LeaveCriticalSection(&g_lock);
+    if (!probe(t, url, &total, &rangeOK, &code)) return CH_NEXT;
+    EnterCriticalSection(&g_lock);
+    t->total = total; t->done = 0; t->permille = 0; t->speed = 0;
+    strncpy(t->curSrc, url, DL_URL_CHARS - 1);
+    t->curSrc[DL_URL_CHARS - 1] = 0;
+    LeaveCriticalSection(&g_lock);
+    if (code >= 400) return CH_NEXT;
+    if (allowMulti && rangeOK && total >= DL_MIN_SPLIT && !host_no_multi(url)) {
+        r = run_multi(t, url, total);
+        if (r == CH_OK) return CH_OK;
+        if (r == CH_SINGLE) {
+            EnterCriticalSection(&g_lock);
+            t->done = 0; t->permille = 0;
+            LeaveCriticalSection(&g_lock);
+            return run_single(t, url) ? CH_OK : CH_NEXT;
+        }
+        return CH_NEXT;
+    }
+    return run_single(t, url) ? CH_OK : CH_NEXT;
+}
+
+/* ---------------- 公共接口 ---------------- */
+void dl_engine_init(void)
+{
+    if (g_inited) return;
+    InitializeCriticalSection(&g_lock);
+    ZeroMemory(g_tasks, sizeof(g_tasks));
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    g_inited = 1;
+}
+
+void dl_engine_shutdown(void)
+{
+    int i;
+    if (!g_inited) return;
+    SET(&g_shutdown, 1);
+    for (i = 0; i < DL_MAX_TASKS; i++) SET(&g_tasks[i].cancel, 1);
+}
+
+static DlTask *new_task(void)
+{
+    int i, oldest = 0;
+    DWORD best = 0xFFFFFFFFu;
+    for (i = 0; i < DL_MAX_TASKS; i++) {
+        if (g_tasks[i].state != DL_ST_RUN) {
+            ZeroMemory(&g_tasks[i], sizeof(g_tasks[i]));
+            g_tasks[i].id = g_nextId++;
+            g_tasks[i].state = DL_ST_RUN;
+            return &g_tasks[i];
+        }
+    }
+    for (i = 0; i < DL_MAX_TASKS; i++) {
+        DWORD id = (DWORD)g_tasks[i].id;
+        if (id < best) { best = id; oldest = i; }
+    }
+    ZeroMemory(&g_tasks[oldest], sizeof(g_tasks[oldest]));
+    g_tasks[oldest].id = g_nextId++;
+    g_tasks[oldest].state = DL_ST_RUN;
+    return &g_tasks[oldest];
+}
+
+int dl_fetch(const char *const *urls, int nsrc, const WCHAR *dst,
+             int kind, int validate, const WCHAR *label,
+             volatile LONG *abort, DlProgress progress, void *pctx,
+             char *err, int errcap)
+{
+    DlTask *t;
+    HANDLE mon;
+    int i, ok = 0;
+    if (!g_inited || !urls || nsrc < 1 || !dst || !dst[0]) return 0;
+    if (nsrc > DL_MAX_SOURCES) nsrc = DL_MAX_SOURCES;
+    EnterCriticalSection(&g_lock);
+    t = new_task();
+    t->kind = kind; t->validate = validate;
+    wcsncpy(t->label, label ? label : L"下载", DL_LABEL_CHARS - 1);
+    t->label[DL_LABEL_CHARS - 1] = 0;
+    wcsncpy(t->dst, dst, MAX_PATH - 1);
+    t->dst[MAX_PATH - 1] = 0;
+    t->nsrc = nsrc;
+    for (i = 0; i < nsrc; i++) {
+        strncpy(t->src[i], urls[i], DL_URL_CHARS - 1);
+        t->src[i][DL_URL_CHARS - 1] = 0;
+    }
+    t->extAbort = abort;
+    t->progress = progress;
+    t->pctx = pctx;
+    SET(&t->monitorRun, 1);
+    LeaveCriticalSection(&g_lock);
+    mon = CreateThread(NULL, 0, monitor, t, 0, NULL);
+
+    for (i = 0; i < nsrc; i++) {
+        if (cancelled(t)) break;
+        if (attempt(t, t->src[i], 1) == CH_OK) { ok = 1; break; }
+    }
+    SET(&t->monitorRun, 0);
+    if (mon) { WaitForSingleObject(mon, 2000); CloseHandle(mon); }
+    EnterCriticalSection(&g_lock);
+    t->state = cancelled(t) ? DL_ST_CANCEL : (ok ? DL_ST_OK : DL_ST_FAIL);
+    SET(&t->threads, 0);
+    if (ok) { t->done = t->total; t->permille = 1000; }
+    {
+        char host[128];
+        short_host(host, sizeof(host), t->curSrc);
+        strncpy(t->source, host, DL_URL_CHARS - 1);
+        t->source[DL_URL_CHARS - 1] = 0;
+    }
+    LeaveCriticalSection(&g_lock);
+    if (err && errcap > 0) {
+        strncpy(err, t->err, errcap - 1);
+        err[errcap - 1] = 0;
+    }
+    return ok;
+}
+
+int dl_snapshot(DlView *out, int cap)
+{
+    int i, n = 0;
+    if (!g_inited || !out) return 0;
+    EnterCriticalSection(&g_lock);
+    for (i = 0; i < DL_MAX_TASKS && n < cap; i++) {
+        DlTask *t = &g_tasks[i];
+        if (t->id == 0) continue;
+        out[n].id = t->id;
+        out[n].kind = t->kind;
+        out[n].state = t->state;
+        wcsncpy(out[n].label, t->label, DL_LABEL_CHARS - 1);
+        out[n].label[DL_LABEL_CHARS - 1] = 0;
+        wcsncpy(out[n].dst, t->dst, MAX_PATH - 1);
+        out[n].dst[MAX_PATH - 1] = 0;
+        strncpy(out[n].source, t->source, DL_URL_CHARS - 1);
+        out[n].source[DL_URL_CHARS - 1] = 0;
+        out[n].total = t->total;
+        out[n].done = t->done;
+        out[n].permille = t->permille;
+        out[n].threads = (int)t->threads;
+        out[n].speed = t->speed;
+        n++;
+    }
+    LeaveCriticalSection(&g_lock);
+    return n;
+}
+
+int dl_busy(void)
+{
+    int i, r = 0;
+    if (!g_inited) return 0;
+    EnterCriticalSection(&g_lock);
+    for (i = 0; i < DL_MAX_TASKS; i++)
+        if (g_tasks[i].state == DL_ST_RUN) r = 1;
+    LeaveCriticalSection(&g_lock);
+    return r;
+}
+
+void dl_cancel(int id)
+{
+    int i;
+    if (!g_inited) return;
+    EnterCriticalSection(&g_lock);
+    for (i = 0; i < DL_MAX_TASKS; i++)
+        if (g_tasks[i].id == id) SET(&g_tasks[i].cancel, 1);
+    LeaveCriticalSection(&g_lock);
+}
+
+void dl_clear_finished(void)
+{
+    int i;
+    if (!g_inited) return;
+    EnterCriticalSection(&g_lock);
+    for (i = 0; i < DL_MAX_TASKS; i++)
+        if (g_tasks[i].state != DL_ST_RUN) ZeroMemory(&g_tasks[i], sizeof(g_tasks[i]));
+    LeaveCriticalSection(&g_lock);
+}

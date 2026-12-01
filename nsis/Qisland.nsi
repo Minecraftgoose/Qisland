@@ -8,8 +8,8 @@
 !define MUI_UNICON  "..\src\qisland.ico"
 
 !define APPNAME      "Qisland"
-!define APPVERSION   "0.3.7"
-!define APPVERSION4  "0.3.7.0"
+!define APPVERSION   "0.3.7.1"
+!define APPVERSION4  "0.3.7.1"
 !define UNINSTKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\Qisland"
 !define RUNKEY       "Software\Microsoft\Windows\CurrentVersion\Run"
 !define WNDCLASS     "QislandLayeredClass"
@@ -168,6 +168,7 @@ legacy_done:
   SetOverwrite on
 
   File "${SRCDIR}\Qisland.exe"
+  File "${SRCDIR}\*.dll"              ; libcurl 及 MSYS2 运行时 DLL
   File "${SRCDIR}\LICENSE"           ; Apache-2.0 
 
   SetOutPath "$INSTDIR\assets"
@@ -181,6 +182,7 @@ legacy_done:
   File "${SRCDIR}\LICENSES\NOTICE-lunar-calendar.txt"
   File "${SRCDIR}\LICENSES\OPPO-Sans-4.0-License-Notice.txt"
   File "${SRCDIR}\LICENSES\ISC-quirc.txt"
+  File "${SRCDIR}\LICENSES\LICENSE-libcurl.txt"
 
   WriteUninstaller "$INSTDIR\uninst.exe"
 
@@ -206,6 +208,7 @@ SectionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\Qisland.exe"
+  Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\preview.png"

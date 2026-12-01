@@ -6,7 +6,7 @@ CI 在组装 NSIS 打包目录时会把本目录全部文件复制进
 「软件/Qisland/LICENSES/」，由 NSIS 释放到安装目录的 LICENSES\，
 因此安装包里同样带有全部许可全文（OPPO Sans 许可要求任何副本
 都保留版权声明与协议全文）。安装包的 assets\ 只放 FA 图标字体与
-通知音效；OPPO Sans 由程序首次运行时从官方地址取回并缓存。
+通知音效；OPPO Sans 由程序首次运行时从仓库 raw 取回并缓存。
 
 索引：
   MIT-lunar-javascript.txt          MIT License（lunar-javascript 数据表）
@@ -14,18 +14,18 @@ CI 在组装 NSIS 打包目录时会把本目录全部文件复制进
   OPPO-Sans-4.0-License-Notice.txt  OPPO Sans Fonts License Notice
   NOTICE-lunar-calendar.txt         vendored lunar-calendar 的修改清单 / NOTICE
   ISC-quirc.txt                     ISC License（quirc 二维码解码库）
-  MIT-miniz.txt                    MIT License（miniz 压缩与 ZIP 读取库）
+  LICENSE-libcurl.txt              curl license（libcurl 运行时 DLL）
   ATTRIBUTION.txt                   本文件
 
 ----------------------------------------------------------------
 [1] OPPO Sans 4.0  —— 全局正文与标签字体
 Copyright 2024 Guangdong OPPO Mobile Telecommunications Corp., Ltd.
-Included file: not bundled; fetched from the official OPPO address at
+Included file: not bundled; fetched from the project GitHub raw at
          first run and cached in %LOCALAPPDATA%\Qisland\assets\.
 License: OPPO Sans Fonts License Agreement
          (full text in LICENSES/OPPO-Sans-4.0-License-Notice.txt)
 NOTICE: Qisland uses OPPO Sans Fonts. / Qisland 使用了 OPPO Sans 字体。
-The font is obtained unmodified from the official source, cached locally,
+The font is obtained unmodified from the project repository, cached locally,
 and is not redistributed or sold on a stand-alone basis. No modification
 was made to the font or any of its components, per the License Agreement.
 
@@ -81,18 +81,17 @@ Use: screen capture via GDI BitBlt is converted to 8-bit grayscale and
        passed to quirc, which locates and decodes multiple QR codes in
        one image. No network access, no camera, no image codec.
 
-[7] miniz  —— DEFLATE 解压与 ZIP 读取（纯 C，MIT）
-Upstream: https://github.com/richgel999/miniz
-Source: vendored from the camlpdf source package on the Tencent Debian
-        mirror (https://mirrors.cloud.tencent.com/debian/).
-Copyright 2013-2014 RAD Game Tools and Valve Software
-Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-License: MIT (full text in LICENSES/MIT-miniz.txt; SPDX: MIT)
-Files: compiled into Qisland.exe (src/vendor/miniz.c, miniz.h).
-Modifications: file headers condensed to the project's two-line style
-       and explanatory comments removed; logic is unchanged.
-Use: extracts the single TTF from the official OPPO Sans ZIP in memory;
-       no third-party runtime DLL, no temp extraction of the archive.
+[7] libcurl  —— 统一多线程下载引擎的传输层
+Upstream: https://curl.se  /  https://github.com/curl/curl
+Binary: libcurl-4.dll and its MSYS2 runtime dependencies, copied from
+        the mingw-w64-x86_64-curl package at build time.
+Copyright (c) 1996-2026 Daniel Stenberg and many contributors.
+License: curl license (full text in LICENSES/LICENSE-libcurl.txt).
+        The accompanying DLLs come from MSYS2 mingw-w64 packages; their
+        own license texts are shipped by those packages upstream.
+Use: all Qisland downloads (update installer, OPPO Sans font, and the
+        manual URL downloader) go through one engine built on libcurl.
+        No download is performed by the installer itself.
 
 ----------------------------------------------------------------
 Both fonts are loaded privately at runtime with AddFontResourceExW

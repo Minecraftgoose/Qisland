@@ -18,6 +18,7 @@
 #include "tooltip.h"
 #include "settings.h"
 #include "ui.h"
+#include "dlui.h"
 
 struct App {
     HINSTANCE inst;
@@ -40,6 +41,7 @@ struct App {
     Tooltip   tooltip;
     Settings  settings;
     Ui        ui;
+    DlUi      dl;
 
     int       visible, dirty, hover, prevDown, drag, rawOK;
     int       trayOK;

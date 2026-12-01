@@ -33,12 +33,10 @@
 #define FA_FACE_NAMEID1 L"Font Awesome 6 Free Solid"
 #define FA_FACE_TYPO    L"Font Awesome 6 Free"
 #define FA_FONT_FILE    L"assets\\fa-solid-900.ttf"
-/* OPPO Sans 不随安装包分发，缺失时从官方地址取回 */
-#define OPPO_FONT_URL   "https://coloroswebsitefs.coloros.com/coloroswebsite-coloros-com/website/20241126122233/OPPO_Sans_4.0.zip"
-#define OPPO_ZIP_ENTRY  "OPPO_Sans_4.0/OPPO_Sans_4.0/OPPO Sans 4.0.ttf"
-#define OPPO_TTF_MIN    (1024u * 1024u)
-#define OPPO_DL_RECV_MS 60000
-#define OPPO_DL_MAX_ZIP (64LL * 1024 * 1024)
+/* OPPO Sans 不随安装包分发，缺失时从仓库 raw 取回（gh-proxy 加速） */
+#define OPPO_RAW_PATH   "assets/OPPO%20Sans%204.0.ttf"
+#define OPPO_RAW_MAIN   "https://raw.githubusercontent.com/Minecraftgoose/Qisland/main/" OPPO_RAW_PATH
+#define OPPO_RAW_MASTER "https://raw.githubusercontent.com/Minecraftgoose/Qisland/master/" OPPO_RAW_PATH
 #define GLYPH_SS        4                 /* 图标/文字的超采样 */
 #define SOFT_PX         1.7               /* 形状边缘过渡带） */
 #define SHAPE_SS        4                 /* 形状过渡带子采样倍率 */
@@ -289,6 +287,8 @@
 #define WM_APP_QRS_DONE    (WM_APP + 8)
 #define WM_APP_QRS_PICK    (WM_APP + 9)
 #define WM_APP_FONT_DONE   (WM_APP + 10)
+#define WM_APP_DL_TICK     (WM_APP + 11)
+#define WM_APP_DLUI_DONE   (WM_APP + 12)
 
 #define WM_APP_TRAY       (WM_APP + 3)
 #define TRAY_UID          1

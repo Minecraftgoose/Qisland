@@ -8,6 +8,7 @@
 #include "perf.h"
 #include "qrscan.h"
 #include "qrmark.h"
+#include "dlui.h"
 #include "countdown.h"
 #include "ui.h"
 #include "input.h"
@@ -212,6 +213,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         msg == WM_IME_STARTCOMPOSITION || msg == WM_IME_COMPOSITION ||
         msg == WM_IME_ENDCOMPOSITION || msg == WM_IME_CHAR ||
         msg == WM_KILLFOCUS) {
+        if (dlui_message(a, hwnd, msg, wp, lp)) return 0;
         if (input_message(a, hwnd, msg, wp, lp)) return 0;
     }
 
@@ -232,6 +234,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         ui_layout(a, gw * a->u, gh * a->u);
         a->dirty = 1;
     }
+        return 0;
+    case WM_APP_DL_TICK:
+        a->dirty = 1;
+        return 0;
+    case WM_APP_DLUI_DONE:
+        dlui_on_done(a, (int)wp, (void *)lp);
         return 0;
     case WM_APP_MEMOPT_DONE:
         perf_force_sample(&a->perf);

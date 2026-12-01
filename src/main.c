@@ -21,6 +21,8 @@
 #include "memopt.h"
 #include "qrmark.h"
 #include "font_dl.h"
+#include "dl_engine.h"
+#include "dlui.h"
 
 DWORD qs_now(void) { return GetTickCount(); }
 double qs_clamp(double v, double a, double b) { return v < a ? a : (v > b ? b : v); }
@@ -64,6 +66,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 
     (void)prev; (void)cmdline; (void)show;
     if (memopt_worker()) return 0;
+    dl_engine_init();
     a->inst = inst;
     a->visible = 1;
     a->dirty = 1;
@@ -71,6 +74,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     if (single_instance()) return 0;
 
     ui_init(&a->ui);
+    dlui_init(&a->dl);
     tooltip_init(&a->tooltip);
     settings_init(&a->settings);   /* 读收起偏好 + 同步注册表自启动真值 */
     if (!window_init(a)) {
@@ -151,7 +155,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
                 int changed, need;
                 qs_clock_a(c, sizeof(c));
                 active = anim_active(&a->anim, a->ui.view) || swAnim ||
-                         audio_active();
+                         audio_active() || dlui_editing(a);
                 changed = (strcmp(c, a->lastClock) != 0);
                 need = active || a->dirty || changed;
                 if (a->dirty) a->dirty = 0;
@@ -170,6 +174,8 @@ cleanup:
     qrmark_hide();
     update_shutdown();          /* 先让检查更新的线程收手，别再往将销毁的窗口发消息 */
     font_dl_shutdown();
+    dl_engine_shutdown();
+    dlui_shutdown(a);
     audio_shutdown();           /* 环回线程不碰窗口，先收手再销毁画布 */
     input_shutdown(a);          /* 编辑中会先保存便签 */
     note_shutdown(&a->note);

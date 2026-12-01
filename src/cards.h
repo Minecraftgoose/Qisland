@@ -15,7 +15,8 @@ typedef enum {
     DRAW_CLIP  = 4,
     DRAW_DATE  = 5,
     DRAW_SETTINGS = 6,
-    DRAW_QRS   = 7
+    DRAW_QRS   = 7,
+    DRAW_DL    = 8
 } CardDraw;
 
 typedef enum { GRP_V = 0, GRP_H = 1, GRP_COUNT = 2 } CardGroup;

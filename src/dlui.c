@@ -12,6 +12,8 @@
 
 #include <commdlg.h>
 #include <shlobj.h>
+#include <shobjidl.h>
+#include <objbase.h>
 #include <stdlib.h>
 #include <wchar.h>
 #include <stdio.h>
@@ -105,21 +107,33 @@ static int edit_px(const App *a, const DlBoxes *b)
     return qs_iclamp((int)(b->urlEdit.h * 0.36), QS_PX(13), QS_PX(21));
 }
 
+/* 便签式单行输入：文字短时整行居中，超宽才退回左对齐并滚到末尾。
+   left 是文字左缘（设备像素），绘制 / 光标 / 点击命中三处共用同一坐标。 */
+static void edit_metrics(const DlBoxR *e, FontSet *f, const WCHAR *s,
+                         int len, int px, double *left, int *sx)
+{
+    int full = font_measure(f, s, len, px, 3);
+    int avail = (int)e->w - 16;
+    int scroll = full > avail ? full - avail : 0;
+    if (sx) *sx = scroll;
+    if (left) *left = scroll ? (e->x + DLUI_PAD - scroll)
+                             : (e->x + e->w * 0.5 - full * 0.5);
+}
+
 static void caret_xy(DlUi *d, App *a, const DlBoxes *b, int *cx, int *cy)
 {
     DlBoxR e;
     WCHAR *s;
-    int n, px, full, avail, sx, use;
+    int n, px, use;
+    double left;
     if (d->focus == 0) { *cx = 0; *cy = 0; return; }
     e = (d->focus == 1) ? b->urlEdit : b->pathEdit;
     s = (d->focus == 1) ? d->url : d->path;
     n = (d->focus == 1) ? d->urlLen : d->pathLen;
     px = edit_px(a, b);
     use = d->caret < n ? d->caret : n;
-    full = font_measure(&a->fonts, s, n, px, 3);
-    avail = (int)e.w - 16;
-    sx = full > avail ? full - avail : 0;
-    *cx = (int)(e.x + DLUI_PAD + font_measure(&a->fonts, s, use, px, 3) - sx);
+    edit_metrics(&e, &a->fonts, s, n, px, &left, NULL);
+    *cx = (int)(left + font_measure(&a->fonts, s, use, px, 3));
     *cy = (int)(e.y + e.h * 0.5);
 }
 
@@ -367,26 +381,97 @@ static void name_from_url(const WCHAR *url, WCHAR *out, int cap)
     if (!wcschr(out, L'.') && i + 4 < cap) wcscat(out, L".bin");
 }
 
+static void set_path(DlUi *d, const WCHAR *p)
+{
+    wcsncpy(d->path, p, DLUI_TEXT_MAX - 1);
+    d->path[DLUI_TEXT_MAX - 1] = 0;
+    d->pathLen = (int)wcslen(d->path);
+    d->focus = 2;
+    d->caret = d->pathLen;
+}
+
+/* 「保存位置」选的是目录：用 Vista+ 的「打开」样式目录对话框
+   （IFileOpenDialog + FOS_PICKFOLDERS，按钮为「选择文件夹」）。
+   不能用「保存文件」对话框——它要求必须填一个文件名，文件名框空着点
+   「保存」不会返回，用户只想选目录时看着就像点了没反应。 */
+static int pick_folder_ifd(DlUi *d, App *a)
+{
+    IFileOpenDialog *pfd = NULL;
+    IShellItem *psi = NULL, *start = NULL;
+    FILEOPENDIALOGOPTIONS opt = 0;
+    WCHAR *name = NULL;
+    WCHAR init[MAX_PATH];
+    DWORD attr = INVALID_FILE_ATTRIBUTES;
+    HRESULT hr;
+    int ret = 0;
+
+    hr = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_ALL,
+                          &IID_IFileOpenDialog, (void **)&pfd);
+    if (FAILED(hr) || !pfd) return 0;
+    pfd->lpVtbl->GetOptions(pfd, &opt);
+    opt |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+           FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR;
+    pfd->lpVtbl->SetOptions(pfd, opt);
+    pfd->lpVtbl->SetTitle(pfd, L"保存位置");
+
+    /* 初始目录沿用已填路径；填的是文件就用默认下载目录 */
+    if (d->pathLen > 0) {
+        wcsncpy(init, d->path, MAX_PATH - 1);
+        init[MAX_PATH - 1] = 0;
+        attr = GetFileAttributesW(init);
+    }
+    if (attr == INVALID_FILE_ATTRIBUTES ||
+        !(attr & FILE_ATTRIBUTE_DIRECTORY))
+        default_dir(init, MAX_PATH);
+    if (SUCCEEDED(SHCreateItemFromParsingName(init, NULL, &IID_IShellItem,
+                                              (void **)&start))) {
+        pfd->lpVtbl->SetFolder(pfd, start);
+        start->lpVtbl->Release(start);
+    }
+
+    hr = pfd->lpVtbl->Show(pfd, a->hwnd);
+    if (SUCCEEDED(hr) &&
+        SUCCEEDED(pfd->lpVtbl->GetResult(pfd, &psi))) {
+        if (SUCCEEDED(psi->lpVtbl->GetDisplayName(psi, SIGDN_FILESYSPATH,
+                                                  &name)) && name) {
+            set_path(d, name);
+            CoTaskMemFree(name);
+            ret = 1;
+        }
+        psi->lpVtbl->Release(psi);
+    }
+    pfd->lpVtbl->Release(pfd);
+    return ret;
+}
+
+/* 极少数 COM 环境不可用时回退到经典「浏览文件夹」对话框 */
+static int pick_folder_legacy(DlUi *d, App *a)
+{
+    BROWSEINFOW bi;
+    LPITEMIDLIST pidl;
+    WCHAR path[MAX_PATH], disp[MAX_PATH];
+    int ret = 0;
+    ZeroMemory(&bi, sizeof(bi));
+    bi.hwndOwner = a->hwnd;
+    bi.pszDisplayName = disp;
+    bi.lpszTitle = L"保存位置";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
+    pidl = SHBrowseForFolderW(&bi);
+    if (pidl) {
+        if (SHGetPathFromIDListW(pidl, path)) { set_path(d, path); ret = 1; }
+        CoTaskMemFree(pidl);
+    }
+    return ret;
+}
+
 static void pick_path(DlUi *d, App *a)
 {
-    OPENFILENAMEW of;
-    WCHAR buf[MAX_PATH] = L"";
-    ZeroMemory(&of, sizeof(of));
-    of.lStructSize = sizeof(of);
-    of.hwndOwner = a->hwnd;
-    of.lpstrFile = buf;
-    of.nMaxFile = MAX_PATH;
-    of.lpstrFilter = L"所有文件\0*.*\0\0";
-    of.lpstrTitle = L"保存位置";
-    of.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_EXPLORER;
-    if (d->pathLen > 0) wcsncpy(buf, d->path, MAX_PATH - 1);
-    if (GetSaveFileNameW(&of)) {
-        wcsncpy(d->path, buf, DLUI_TEXT_MAX - 1);
-        d->path[DLUI_TEXT_MAX - 1] = 0;
-        d->pathLen = (int)wcslen(d->path);
-        d->focus = 2;
-        d->caret = d->pathLen;
-    }
+    /* 成对初始化：主线程若已 STA，这里返回 S_FALSE，仍需配一次 Uninitialize */
+    HRESULT hr = CoInitializeEx(NULL,
+        COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    int mine = SUCCEEDED(hr);
+    if (!pick_folder_ifd(d, a)) pick_folder_legacy(d, a);
+    if (mine) CoUninitialize();
     mark(a);
 }
 
@@ -549,7 +634,9 @@ void dlui_click(DlUi *d, App *a, const DlBoxes *b, int x, int y)
     if (in_box(&b->urlEdit, x, y)) {
         WCHAR *s = d->url;
         int px = edit_px(a, b), n = d->urlLen, lo = 0, hi = n, best = 0;
-        double tx = x - b->urlEdit.x - DLUI_PAD;
+        double left, tx;
+        edit_metrics(&b->urlEdit, &a->fonts, s, n, px, &left, NULL);
+        tx = x - left;
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
             if (font_measure(&a->fonts, s, mid, px, 3) <= tx) { best = mid; lo = mid + 1; }
@@ -563,7 +650,9 @@ void dlui_click(DlUi *d, App *a, const DlBoxes *b, int x, int y)
     if (in_box(&b->pathEdit, x, y)) {
         WCHAR *s = d->path;
         int px = edit_px(a, b), n = d->pathLen, lo = 0, hi = n, best = 0;
-        double tx = x - b->pathEdit.x - DLUI_PAD;
+        double left, tx;
+        edit_metrics(&b->pathEdit, &a->fonts, s, n, px, &left, NULL);
+        tx = x - left;
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
             if (font_measure(&a->fonts, s, mid, px, 3) <= tx) { best = mid; lo = mid + 1; }
@@ -586,27 +675,41 @@ static void draw_edit(DlUi *d, App *a, const DlBoxes *b, const DlBoxR *e,
     Canvas *c = &a->canvas;
     FontSet *f = &a->fonts;
     int px = edit_px(a, b);
-    int full = font_measure(f, s, len, px, 3);
-    int avail = (int)e->w - 16;
-    int sx = full > avail ? full - avail : 0;
-    canvas_round(c, e->x, e->y, e->w, e->h, e->h * 0.18,
-                 HOVER_BG_R, HOVER_BG_G, HOVER_BG_B,
-                 k * (focused ? 0.85 : 0.55));
-    canvas_set_clip(c, (int)(e->x + 2), (int)e->y,
-                    (int)(e->x + e->w - 2), (int)(e->y + e->h));
-    font_draw_note(f, c, s, px, e->x + DLUI_PAD - sx,
-                   e->y + e->h * 0.5, 0,
-                   INK_R, INK_G, INK_B, k * 0.95);
-    if (focused) {
-        int cx, cy;
-        caret_xy(d, a, b, &cx, &cy);
-        if (cx >= e->x + 2 && cx < e->x + e->w - 2 &&
-            ((GetTickCount() / 500) & 1) == 0)
-            canvas_round(c, (double)cx, e->y + e->h * 0.22,
-                         1.5, e->h * 0.56, 0.7,
-                         SET_ON_R, SET_ON_G, SET_ON_B, k * 0.95);
+    double left, cy = e->y + e->h * 0.5;
+
+    edit_metrics(e, f, s, len, px, &left, NULL);
+
+    /* 便签式：没有输入框边框。仅编辑时留一层极淡底，用来区分两块输入区 */
+    if (focused)
+        canvas_round(c, e->x, e->y, e->w, e->h, e->h * 0.18,
+                     HOVER_BG_R, HOVER_BG_G, HOVER_BG_B, k * 0.10);
+
+    if (len == 0) {
+        /* 空态：只有一个极淡的 pencil，没有任何提示文字、没有边框 */
+        double icx = e->x + e->w * 0.5;
+        int ipx = qs_iclamp((int)(px * 0.68), QS_PX(14), QS_PX(20));
+        if (font_fa_ok(f))
+            font_draw_icon(f, c, FA_PENCIL, ipx, icx, cy, 1,
+                           DIM_R, DIM_G, DIM_B, k * 0.42);
+        else
+            canvas_disc(c, icx, cy, 3.0, DIM_R, DIM_G, DIM_B, k * 0.42);
+    } else {
+        canvas_set_clip(c, (int)(e->x + 2), (int)e->y,
+                        (int)(e->x + e->w - 2), (int)(e->y + e->h));
+        font_draw_note(f, c, s, px, left, cy, 0,
+                       INK_R, INK_G, INK_B, k * 0.95);
+        canvas_reset_clip(c);
     }
-    canvas_reset_clip(c);
+
+    /* 光标：常显淡竖线，只在编辑态出现，形制与便签一致 */
+    if (focused) {
+        int cx, cyi;
+        caret_xy(d, a, b, &cx, &cyi);
+        if (cx >= e->x + 2 && cx < e->x + e->w - 2)
+            canvas_round(c, (double)cx, e->y + e->h * 0.16,
+                         1.6, e->h * 0.68, 0.8,
+                         INK_R, INK_G, INK_B, k * 0.72);
+    }
 }
 
 void dlui_draw(DlUi *d, App *a, const DlBoxes *b, double k)

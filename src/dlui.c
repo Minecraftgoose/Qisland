@@ -12,6 +12,9 @@
 
 #include <commdlg.h>
 #include <shlobj.h>
+#include <stdlib.h>
+#include <wchar.h>
+#include <stdio.h>
 
 #define DLUI_PAD      8.0
 #define DLUI_ROW_GAP  1.65
@@ -282,14 +285,75 @@ static void default_dir(WCHAR *out, int cap)
     out[cap - 1] = 0;
 }
 
+static int hexval(WCHAR c)
+{
+    if (c >= L'0' && c <= L'9') return c - L'0';
+    if (c >= L'a' && c <= L'f') return c - L'a' + 10;
+    if (c >= L'A' && c <= L'F') return c - L'A' + 10;
+    return -1;
+}
+
+/* 解码后不会比原串长（%XX / + 都收敛成 1 个字符） */
+static void url_decode(const WCHAR *src, WCHAR *dst)
+{
+    int i = 0, j = 0;
+    while (src[i]) {
+        if (src[i] == L'+') { dst[j++] = L' '; i++; }
+        else if (src[i] == L'%' && hexval(src[i + 1]) >= 0 &&
+                 hexval(src[i + 2]) >= 0) {
+            dst[j++] = (WCHAR)((hexval(src[i + 1]) << 4) | hexval(src[i + 2]));
+            i += 3;
+        } else { dst[j++] = src[i++]; }
+    }
+    dst[j] = 0;
+}
+
+static int ieq(WCHAR a, WCHAR b)
+{
+    if (a >= L'A' && a <= L'Z') a += 32;
+    if (b >= L'A' && b <= L'Z') b += 32;
+    return a == b;
+}
+
 static void name_from_url(const WCHAR *url, WCHAR *out, int cap)
 {
-    const WCHAR *p = url, *last = url, *q;
+    static const WCHAR KEY[] = L"filename=";
+    WCHAR *dec;
+    const WCHAR *p, *last, *q, *fn;
     int i;
-    while (*p) {
-        if (*p == L'/') last = p + 1;
-        p++;
+    size_t len = wcslen(url);
+
+    /* 1) GitHub release 直链把真实文件名放在 rscd / response-content-disposition
+          参数里（filename%3D...），URL 路径末段只是资产 UUID */
+    dec = (WCHAR *)malloc((len + 1) * sizeof(WCHAR));
+    if (dec) {
+        url_decode(url, dec);
+        fn = NULL;
+        for (p = dec; *p; p++) {
+            int k = 0;
+            while (KEY[k] && p[k] && ieq(p[k], KEY[k])) k++;
+            if (!KEY[k]) { fn = p + k; break; }
+        }
+        if (fn) {
+            while (*fn == L' ' || *fn == L'"' || *fn == L'\'') fn++;
+            for (i = 0; i < cap - 1 && fn[i]; i++) {
+                WCHAR ch = fn[i];
+                if (ch == L'&' || ch == L';' || ch == L'"' ||
+                    ch == L'\'' || ch < 0x20) break;
+                if (ch == L'\\' || ch == L'/' || ch == L':' || ch == L'*' ||
+                    ch == L'?' || ch == L'<' || ch == L'>' || ch == L'|') ch = L'_';
+                out[i] = ch;
+            }
+            out[i] = 0;
+            while (i > 0 && out[i - 1] == L' ') out[--i] = 0;
+            if (i > 0 && wcschr(out, L'.')) { free(dec); return; }
+        }
+        free(dec);
     }
+
+    /* 2) 退回 URL 路径末段 */
+    last = url;
+    for (p = url; *p; p++) if (*p == L'/') last = p + 1;
     q = last;
     while (*q && *q != L'?' && *q != L'#') q++;
     if (q == last) { wcscpy(out, L"download.bin"); return; }
@@ -300,6 +364,7 @@ static void name_from_url(const WCHAR *url, WCHAR *out, int cap)
         out[i] = ch;
     }
     out[i] = 0;
+    if (!wcschr(out, L'.') && i + 4 < cap) wcscat(out, L".bin");
 }
 
 static void pick_path(DlUi *d, App *a)
@@ -371,9 +436,27 @@ static void start(DlUi *d, App *a)
     WideCharToMultiByte(CP_UTF8, 0, d->url, -1, url, sizeof(url), NULL, NULL);
     default_dir(dir, MAX_PATH);
     CreateDirectoryW(dir, NULL);
-    if (d->pathLen > 0)
-        wcsncpy(name, d->path, MAX_PATH - 1);
-    else {
+    if (d->pathLen > 0) {
+        WCHAR base[MAX_PATH], leaf[MAX_PATH];
+        DWORD attr;
+        size_t n;
+        int endsSep;
+        wcsncpy(base, d->path, MAX_PATH - 1);
+        base[MAX_PATH - 1] = 0;
+        n = wcslen(base);
+        endsSep = (n > 0 && (base[n - 1] == L'\\' || base[n - 1] == L'/'));
+        attr = GetFileAttributesW(base);
+        if (endsSep || (attr != INVALID_FILE_ATTRIBUTES &&
+                        (attr & FILE_ATTRIBUTE_DIRECTORY))) {
+            /* 「保存位置」填/选的是目录，补上从 URL 解析出的文件名，
+               否则会把目录本身当成目标文件，落盘时 Win32 5 */
+            name_from_url(d->url, leaf, MAX_PATH);
+            _snwprintf(name, MAX_PATH, L"%s%s%s",
+                       base, endsSep ? L"" : L"\\", leaf);
+        } else {
+            wcsncpy(name, base, MAX_PATH - 1);
+        }
+    } else {
         WCHAR leaf[MAX_PATH];
         name_from_url(d->url, leaf, MAX_PATH);
         _snwprintf(name, MAX_PATH, L"%s\\%s", dir, leaf);

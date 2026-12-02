@@ -25,7 +25,18 @@ enum { CH_OK = 0, CH_RETRY = 1, CH_SINGLE = 2, CH_NEXT = 3 };
 typedef struct {
     LONGLONG start, end, pos;
     int owner, done, attempts;
+    /* 调度采样：仅用于识别慢段，不参与合并/校验 */
+    LONGLONG speed, lastPos;
+    DWORD lastTick, holdUntil;
 } Chunk;
+
+/* 慢段让位冷却（毫秒）：防止同一段被反复拆 */
+#define DL_HOLD_MS       800L
+/* 慢于基线此比例即判定为拖后腿 */
+#define DL_SLOW_RATIO    50
+/* 速度平滑：旧值 6 / 新值 4 */
+#define DL_SPEED_OLD     6
+#define DL_SPEED_NEW     4
 
 typedef struct {
     int      id, kind, validate, state;
@@ -239,7 +250,7 @@ static int probe(DlTask *t, const char *url, LONGLONG *total, int *rangeOK,
     CURL *c = curl_easy_init();
     CURLcode res;
     Probe p;
-    double clen = -1.0;
+    curl_off_t clen = -1;
     long http = 0;
     char errbuf[CURL_ERROR_SIZE] = "";
     if (!c) return 0;
@@ -252,7 +263,7 @@ static int probe(DlTask *t, const char *url, LONGLONG *total, int *rangeOK,
     curl_easy_setopt(c, CURLOPT_WRITEDATA, NULL);
     res = curl_easy_perform(c);
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
-    curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD, &clen);
+    curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &clen);
     curl_easy_cleanup(c);
     *code = (DWORD)http;
     if (*code >= 400 || (res != CURLE_OK && http == 0)) {
@@ -264,7 +275,7 @@ static int probe(DlTask *t, const char *url, LONGLONG *total, int *rangeOK,
     if (http == 206 && p.sawCR && p.total > 0) {
         *total = p.total; *rangeOK = 1; return 1;
     }
-    *total = (clen > 0.0) ? (LONGLONG)clen : 0;
+    *total = (clen > 0) ? (LONGLONG)clen : 0;
     *rangeOK = 0;
     if (*total <= 0) {
         err_set(t, "[阶段] 探测\n[HTTP] %lu\n[URL] %s\n[响应] 无 Content-Length，转单线程\n",
@@ -353,13 +364,43 @@ static void part_path(DlTask *t, int ci, WCHAR *out, int cap)
     out[cap - 1] = 0;
 }
 
+/* 基线取最快 3 个活跃段的平均：慢段自己不参与拉低基准 */
+static LONGLONG active_baseline(DlTask *t, int exclude)
+{
+    LONGLONG top[3] = { 0, 0, 0 };
+    int i, j, k, n = 0;
+    LONGLONG sum = 0;
+    for (i = 0; i < t->chunkN; i++) {
+        Chunk *ch = &t->chunks[i];
+        if (ch->done || ch->owner < 0 || i == exclude || ch->speed <= 0) continue;
+        for (j = 0; j < 3; j++) {
+            if (ch->speed > top[j]) {
+                for (k = 2; k > j; k--) top[k] = top[k - 1];
+                top[j] = ch->speed;
+                break;
+            }
+        }
+    }
+    for (i = 0; i < 3; i++) if (top[i] > 0) n++;
+    for (i = 0; i < n; i++) sum += top[i];
+    return n ? sum / n : 0;
+}
+
 static int claim_chunk(DlTask *t, int wid)
 {
-    int i, best = -1, ni, allDone = 1;
-    LONGLONG rem, bestRem = 0, take, ns;
+    int i, best = -1, ni, allDone = 1, slow = 0, logSlow = 0;
+    LONGLONG rem, bestRem = 0, take, ns, baseline = 0, spd = 0, base = 0;
+    DWORD now = GetTickCount();
     int rc = -1;
     EnterCriticalSection(&g_lock);
     if (READ(&t->stop)) { LeaveCriticalSection(&g_lock); return -1; }
+
+    /* 让位冷却到期 */
+    for (i = 0; i < t->chunkN; i++)
+        if (t->chunks[i].holdUntil && now >= t->chunks[i].holdUntil)
+            t->chunks[i].holdUntil = 0;
+
+    /* 1) 优先领无人认领的段 */
     for (i = 0; i < t->chunkN; i++)
         if (!t->chunks[i].done && t->chunks[i].owner == -1) {
             rem = t->chunks[i].end - t->chunks[i].pos + 1;
@@ -373,29 +414,58 @@ static int claim_chunk(DlTask *t, int wid)
     for (i = 0; i < t->chunkN; i++)
         if (!t->chunks[i].done) allDone = 0;
     if (allDone) { SET(&t->stop, 1); t->stopReason = CH_OK; goto out; }
+
+    /* 2) 没有待领段：从剩余最多的活跃段拆走未下载尾部。
+          先避开冷却中的段；全在冷却则放宽，避免没人干活 */
     best = -1; bestRem = DL_SPLIT_MIN - 1;
     for (i = 0; i < t->chunkN; i++)
-        if (!t->chunks[i].done && t->chunks[i].owner != wid) {
+        if (!t->chunks[i].done && t->chunks[i].owner != wid &&
+            !t->chunks[i].holdUntil) {
             rem = t->chunks[i].end - t->chunks[i].pos + 1;
             if (rem > bestRem) { bestRem = rem; best = i; }
         }
+    if (best < 0) {
+        for (i = 0; i < t->chunkN; i++)
+            if (!t->chunks[i].done && t->chunks[i].owner != wid) {
+                rem = t->chunks[i].end - t->chunks[i].pos + 1;
+                if (rem > bestRem) { bestRem = rem; best = i; }
+            }
+    }
     if (best >= 0 && t->chunkN < DL_MAX_CHUNKS) {
-        take = bestRem * 40 / 100;
+        Chunk *ch = &t->chunks[best];
+        baseline = active_baseline(t, best);
+        slow = (baseline > 0 && ch->speed > 0 &&
+                ch->speed * 100 < baseline * DL_SLOW_RATIO);
+        take = bestRem * (slow ? 60 : 40) / 100;
         if (take < DL_SPLIT_MIN) take = DL_SPLIT_MIN;
         if (take > bestRem) take = bestRem;
-        ns = t->chunks[best].end - take + 1;
-        ni = t->chunkN++;
-        t->chunks[ni].start = ns;
-        t->chunks[ni].end = t->chunks[best].end;
-        t->chunks[ni].pos = ns;
-        t->chunks[ni].owner = wid;
-        t->chunks[ni].done = 0;
-        t->chunks[ni].attempts = 0;
-        t->chunks[best].end = ns - 1;
-        rc = ni;
+        ns = ch->end - take + 1;
+        /* 只能切「尚未下载」的部分：否则会把已写好的字节划给新段 */
+        if (ns < ch->pos) ns = ch->pos;
+        if (ch->end - ns + 1 >= DL_SPLIT_MIN) {
+            ni = t->chunkN++;
+            t->chunks[ni].start = ns;
+            t->chunks[ni].end = ch->end;
+            t->chunks[ni].pos = ns;
+            t->chunks[ni].owner = wid;
+            t->chunks[ni].done = 0;
+            t->chunks[ni].attempts = 0;
+            t->chunks[ni].speed = 0;
+            t->chunks[ni].lastPos = ns;
+            t->chunks[ni].lastTick = now;
+            t->chunks[ni].holdUntil = 0;
+            ch->end = ns - 1;
+            ch->holdUntil = now + DL_HOLD_MS;
+            spd = ch->speed; base = baseline;
+            logSlow = slow;
+            rc = ni;
+        }
     }
 out:
     LeaveCriticalSection(&g_lock);
+    if (logSlow && rc >= 0)
+        dl_log_line("[调度] 慢段 %d 让位 -> 段 %d | %I64d B/s < 基线 %I64d B/s 的一半",
+                    best, rc, spd, base);
     return rc;
 }
 
@@ -438,6 +508,9 @@ static int fetch_chunk(DlTask *t, int ci, const char *url)
 
     EnterCriticalSection(&g_lock);
     got = t->chunks[ci].pos;
+    /* 边界可能刚被空闲线程拆走过，用最新值判定，
+       否则原 owner 会把「被让位」误当成失败并触发换源 */
+    end = t->chunks[ci].end;
     LeaveCriticalSection(&g_lock);
 
     if (http == 200 || http == 416) return CH_SINGLE;
@@ -558,13 +631,24 @@ static int validate_file(DlTask *t, const WCHAR *p)
 
 static int finalize(DlTask *t, const WCHAR *tmp)
 {
+    char uDst[MAX_PATH * 4];
+    DWORD attr;
     if (!validate_file(t, tmp)) {
         err_set(t, "[阶段] 校验\n[响应] 文件头或体积不符\n[URL] %s\n", t->curSrc);
         DeleteFileW(tmp);
         return 0;
     }
+    w2u(t->dst, uDst, sizeof(uDst));
+    attr = GetFileAttributesW(t->dst);
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        err_set(t, "[阶段] 落盘\n[Win32] 5\n[响应] 目标路径是已存在的目录\n[目标] %s\n",
+                uDst);
+        DeleteFileW(tmp);
+        return 0;
+    }
     if (!MoveFileExW(tmp, t->dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        err_set(t, "[阶段] 落盘\n[Win32] %lu\n", (unsigned long)GetLastError());
+        err_set(t, "[阶段] 落盘\n[Win32] %lu\n[目标] %s\n[响应] 已下载数据已清理\n",
+                (unsigned long)GetLastError(), uDst);
         DeleteFileW(tmp);
         return 0;
     }
@@ -617,11 +701,31 @@ static DWORD WINAPI monitor(LPVOID arg)
         DWORD now;
         LONGLONG done, total;
         volatile LONG threads;
+        int i;
         Sleep(100);
+        now = GetTickCount();
         EnterCriticalSection(&g_lock);
         done = t->done; total = t->total; threads = t->threads;
+        /* 活跃段速度采样：供 claim_chunk 识别慢段，不参与合并/校验 */
+        for (i = 0; i < t->chunkN; i++) {
+            Chunk *ch = &t->chunks[i];
+            DWORD dt;
+            LONGLONG inst;
+            if (ch->done || ch->owner < 0 || !ch->lastTick) {
+                ch->lastTick = now; ch->lastPos = ch->pos; continue;
+            }
+            dt = now - ch->lastTick;
+            if (dt >= 100) {
+                inst = (ch->pos - ch->lastPos) * 1000 / (LONGLONG)dt;
+                if (inst < 0) inst = 0;
+                ch->speed = ch->speed
+                    ? (ch->speed * DL_SPEED_OLD + inst * DL_SPEED_NEW) / 10
+                    : inst;
+                ch->lastTick = now;
+                ch->lastPos = ch->pos;
+            }
+        }
         LeaveCriticalSection(&g_lock);
-        now = GetTickCount();
         if (now > lastT) {
             LONGLONG d = done - last;
             if (d < 0) d = 0;

@@ -20,17 +20,6 @@ void font_dl_cache_path(WCHAR *out, size_t cap)
     out[cap - 1] = 0;
 }
 
-static void stamp_path(WCHAR *out, size_t cap)
-{
-    WCHAR base[MAX_PATH];
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL,
-                                   SHGFP_TYPE_CURRENT, base)))
-        _snwprintf(out, (int)cap, L"%s\\Qisland\\font_fail.stamp", base);
-    else
-        _snwprintf(out, (int)cap, L"Qisland_font_fail.stamp");
-    out[cap - 1] = 0;
-}
-
 static void installed_path(WCHAR *out, size_t cap)
 {
     WCHAR mod[MAX_PATH];
@@ -60,38 +49,6 @@ static void ensure_dirs(void)
     CreateDirectoryW(d, NULL);
 }
 
-static int recently_failed(const WCHAR *p)
-{
-    HANDLE h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    FILETIME old, now;
-    ULARGE_INTEGER x, y;
-    DWORD got = 0;
-    int recent;
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    ReadFile(h, &old, sizeof(old), &got, NULL);
-    CloseHandle(h);
-    if (got != sizeof(old)) return 0;
-    GetSystemTimeAsFileTime(&now);
-    x.LowPart = old.dwLowDateTime; x.HighPart = old.dwHighDateTime;
-    y.LowPart = now.dwLowDateTime; y.HighPart = now.dwHighDateTime;
-    recent = (y.QuadPart > x.QuadPart &&
-              y.QuadPart - x.QuadPart < (ULONGLONG)24 * 3600 * 10000000ULL);
-    return recent;
-}
-
-static void mark_failed(const WCHAR *p)
-{
-    FILETIME ft;
-    HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL, NULL);
-    DWORD wr = 0;
-    if (h == INVALID_HANDLE_VALUE) return;
-    GetSystemTimeAsFileTime(&ft);
-    WriteFile(h, &ft, sizeof(ft), &wr, NULL);
-    CloseHandle(h);
-}
-
 static void log_fail(const char *body)
 {
     WCHAR path[MAX_PATH];
@@ -110,7 +67,7 @@ static void log_fail(const char *body)
 
 static DWORD WINAPI dl_thread(LPVOID arg)
 {
-    WCHAR ttf[MAX_PATH], stamp[MAX_PATH], inst[MAX_PATH];
+    WCHAR ttf[MAX_PATH], inst[MAX_PATH];
     char proxyMain[1024], proxyMaster[1024], err[DL_ERR_CHARS] = "";
     const char *src[4];
     int ok;
@@ -120,8 +77,6 @@ static DWORD WINAPI dl_thread(LPVOID arg)
     if (present(ttf)) { dl_log_line("[字体] 跳过：缓存已存在"); return 0; }
     installed_path(inst, MAX_PATH);
     if (present(inst)) { dl_log_line("[字体] 跳过：安装目录已有字体"); return 0; }
-    stamp_path(stamp, MAX_PATH);
-    if (recently_failed(stamp)) { dl_log_line("[字体] 跳过：退避时间内"); return 0; }
     ensure_dirs();
     dl_log_line("[字体] 开始下载 | 源=%d", 4);
 
@@ -140,13 +95,21 @@ static DWORD WINAPI dl_thread(LPVOID arg)
                   L"OPPO Sans 4.0", &g_abort, NULL, NULL, err, sizeof(err));
     if (g_abort) return 0;
     if (ok) {
-        DeleteFileW(stamp);
         if (g_main) PostMessageW(g_main, WM_APP_FONT_DONE, 0, 0);
     } else {
         log_fail(err[0] ? err : "[阶段] 下载\n[响应] 引擎未返回错误文本\n");
-        mark_failed(stamp);
     }
     return 0;
+}
+
+/* 旧版留下的 24h 退避标记，升级后顺手清掉，不产生新的 */
+static void clear_legacy_stamp(void)
+{
+    WCHAR base[MAX_PATH], p[MAX_PATH];
+    if (!SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL,
+                                    SHGFP_TYPE_CURRENT, base))) return;
+    _snwprintf(p, MAX_PATH, L"%s\\Qisland\\font_fail.stamp", base);
+    DeleteFileW(p);
 }
 
 void font_dl_start(HWND hwnd)
@@ -154,6 +117,7 @@ void font_dl_start(HWND hwnd)
     HANDLE h;
     g_main = hwnd;
     InterlockedExchange(&g_abort, 0);
+    clear_legacy_stamp();
     h = CreateThread(NULL, 0, dl_thread, NULL, 0, NULL);
     if (h) CloseHandle(h);
 }

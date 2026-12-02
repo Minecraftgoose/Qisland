@@ -100,6 +100,29 @@ void dl_log_line(const char *fmt, ...)
     LeaveCriticalSection(&g_logLock);
 }
 
+/* Win7 的 Schannel 默认禁用 TLS 1.2 客户端；直接把注册表状态写进日志，
+   免得失败时还要用户手工查 */
+static void log_schannel_tls12(void)
+{
+    HKEY hk = NULL;
+    DWORD val = 0, sz = sizeof(val), type = 0;
+    const char *state;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.2\\Client",
+        0, KEY_READ, &hk) != ERROR_SUCCESS) {
+        dl_log_line("[系统] Schannel TLS 1.2 Client: 注册表项不存在（需 KB3140245 并启用）");
+        return;
+    }
+    if (RegQueryValueExW(hk, L"DisabledByDefault", NULL, &type,
+                         (LPBYTE)&val, &sz) == ERROR_SUCCESS && type == REG_DWORD)
+        state = val ? "未启用" : "启用";
+    else
+        state = "未设置（Win7 默认禁用）";
+    RegCloseKey(hk);
+    dl_log_line("[系统] Schannel TLS 1.2 Client: %s | DisabledByDefault=%lu",
+                state, (unsigned long)val);
+}
+
 static void err_set(DlTask *t, const char *fmt, ...)
 {
     va_list ap;
@@ -176,7 +199,7 @@ static size_t probe_write(char *ptr, size_t size, size_t n, void *user)
     return size * n;
 }
 
-static void common_setopt(CURL *c, const char *url)
+static void common_setopt(CURL *c, const char *url, char *errbuf)
 {
     curl_easy_setopt(c, CURLOPT_URL, url);
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
@@ -187,11 +210,27 @@ static void common_setopt(CURL *c, const char *url)
     curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, DL_STALL_SEC);
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+    {
+        long opt = 0;
 #ifdef CURLSSLOPT_NATIVE_CA
-    /* OpenSSL 后端改用 Windows 系统根证书库 */
-    curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_NATIVE_CA);
+        /* OpenSSL 后端兜底：用 Windows 系统根证书库，不依赖编译期 CA 路径 */
+        opt |= CURLSSLOPT_NATIVE_CA;
 #endif
+#ifdef CURLSSLOPT_REVOKE_BEST_EFFORT
+        /* Schannel：CRL/OCSP 分发点离线时不再把「查不到」当成握手失败；
+           吊销信息可达时仍照常检查，证书链与主机名校验不受影响 */
+        opt |= CURLSSLOPT_REVOKE_BEST_EFFORT;
+#endif
+        if (opt) curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, opt);
+    }
+    /* Win7 Schannel 默认只启用 TLS 1.0/1.1，Cloudflare 早已拒收；
+       显式把下限抬到 1.2，Win10/11 仍可协商到 1.3 */
+    curl_easy_setopt(c, CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
     curl_easy_setopt(c, CURLOPT_BUFFERSIZE, DL_BUF);
+    if (errbuf) {
+        errbuf[0] = 0;
+        curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+    }
 }
 
 static int probe(DlTask *t, const char *url, LONGLONG *total, int *rangeOK,
@@ -202,9 +241,10 @@ static int probe(DlTask *t, const char *url, LONGLONG *total, int *rangeOK,
     Probe p;
     double clen = -1.0;
     long http = 0;
+    char errbuf[CURL_ERROR_SIZE] = "";
     if (!c) return 0;
     p.total = 0; p.sawCR = 0;
-    common_setopt(c, url);
+    common_setopt(c, url, errbuf);
     curl_easy_setopt(c, CURLOPT_RANGE, "0-0");
     curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, probe_header);
     curl_easy_setopt(c, CURLOPT_HEADERDATA, &p);
@@ -216,8 +256,9 @@ static int probe(DlTask *t, const char *url, LONGLONG *total, int *rangeOK,
     curl_easy_cleanup(c);
     *code = (DWORD)http;
     if (*code >= 400 || (res != CURLE_OK && http == 0)) {
-        err_set(t, "[阶段] 探测\n[HTTP] %lu\n[URL] %s\n[CURL] %s\n",
-                (unsigned long)http, url, curl_easy_strerror(res));
+        err_set(t, "[阶段] 探测\n[HTTP] %lu\n[URL] %s\n[CURL] %s\n[CURL 详情] %s\n",
+                (unsigned long)http, url, curl_easy_strerror(res),
+                errbuf[0] ? errbuf : "(无)");
         return 0;
     }
     if (http == 206 && p.sawCR && p.total > 0) {
@@ -255,6 +296,7 @@ static int run_single(DlTask *t, const char *url)
     SingleW w;
     long http = 0;
     int ok = 0;
+    char errbuf[CURL_ERROR_SIZE] = "";
     wcsncpy(tmp, t->dst, MAX_PATH - 1);
     tmp[MAX_PATH - 1] = 0;
     wcscat(tmp, L".tmp");
@@ -263,15 +305,16 @@ static int run_single(DlTask *t, const char *url)
     w.t = t; w.n = 0;
     c = curl_easy_init();
     if (c) {
-        common_setopt(c, url);
+        common_setopt(c, url, errbuf);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, single_write);
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &w);
         res = curl_easy_perform(c);
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
         curl_easy_cleanup(c);
         ok = (res == CURLE_OK && http == 200);
-        if (!ok) err_set(t, "[阶段] 下载（单线程）\n[HTTP] %lu\n[URL] %s\n[CURL] %s\n",
-                         (unsigned long)http, url, curl_easy_strerror(res));
+        if (!ok) err_set(t, "[阶段] 下载（单线程）\n[HTTP] %lu\n[URL] %s\n[CURL] %s\n[CURL 详情] %s\n",
+                         (unsigned long)http, url, curl_easy_strerror(res),
+                         errbuf[0] ? errbuf : "(无)");
     }
     fclose(w.fp);
     if (ok && t->total > 0 && w.n != t->total) {
@@ -365,6 +408,7 @@ static int fetch_chunk(DlTask *t, int ci, const char *url)
     ChunkW w;
     LONGLONG start, end, got;
     long http = 0;
+    char errbuf[CURL_ERROR_SIZE] = "";
 
     EnterCriticalSection(&g_lock);
     start = t->chunks[ci].pos;
@@ -381,7 +425,7 @@ static int fetch_chunk(DlTask *t, int ci, const char *url)
     range[sizeof(range) - 1] = 0;
     c = curl_easy_init();
     if (!c) { fclose(w.fp); return CH_NEXT; }
-    common_setopt(c, url);
+    common_setopt(c, url, errbuf);
     curl_easy_setopt(c, CURLOPT_RANGE, range);
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, chunk_write);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &w);
@@ -389,6 +433,8 @@ static int fetch_chunk(DlTask *t, int ci, const char *url)
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
     curl_easy_cleanup(c);
     fclose(w.fp);
+    if (res != CURLE_OK && errbuf[0])
+        dl_log_line("[分片 %d] CURL 详情 | %s | %s", ci, curl_easy_strerror(res), errbuf);
 
     EnterCriticalSection(&g_lock);
     got = t->chunks[ci].pos;
@@ -597,12 +643,12 @@ static int attempt(DlTask *t, const char *url, int allowMulti)
     DWORD code = 0;
     EnterCriticalSection(&g_lock);
     t->done = 0; t->permille = 0; t->speed = 0;
+    strncpy(t->curSrc, url, DL_URL_CHARS - 1);
+    t->curSrc[DL_URL_CHARS - 1] = 0;
     LeaveCriticalSection(&g_lock);
     if (!probe(t, url, &total, &rangeOK, &code)) return CH_NEXT;
     EnterCriticalSection(&g_lock);
     t->total = total; t->done = 0; t->permille = 0; t->speed = 0;
-    strncpy(t->curSrc, url, DL_URL_CHARS - 1);
-    t->curSrc[DL_URL_CHARS - 1] = 0;
     LeaveCriticalSection(&g_lock);
     if (code >= 400) return CH_NEXT;
     if (allowMulti && rangeOK && total >= DL_MIN_SPLIT && !host_no_multi(url)) {
@@ -654,6 +700,7 @@ void dl_engine_init(void)
                     v && v->version ? v->version : "?",
                     v && v->ssl_version ? v->ssl_version : "?");
     }
+    log_schannel_tls12();
 }
 
 void dl_engine_shutdown(void)

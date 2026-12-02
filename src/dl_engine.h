@@ -8,7 +8,7 @@
 #define DL_MAX_SOURCES   4
 #define DL_URL_CHARS     1024
 #define DL_LABEL_CHARS   128
-#define DL_ERR_CHARS     512
+#define DL_ERR_CHARS     1024
 
 enum { DL_KIND_MANUAL = 0, DL_KIND_UPDATE = 1, DL_KIND_FONT = 2 };
 enum { DL_VAL_NONE = 0, DL_VAL_PE = 1, DL_VAL_TTF = 2 };

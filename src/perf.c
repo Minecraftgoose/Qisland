@@ -255,20 +255,29 @@ void perf_spin_begin(Perf *p)
 {
     if (p->spinning) return;
     p->spinStart = qs_now();
+    p->spinDoneAt = 0;
+    p->spinDone = 0;
     p->spinning = 1;
 }
 
-void perf_spin_end(Perf *p)
+int perf_spin_done(Perf *p)
 {
-    p->spinning = 0;
+    if (!p->spinning) return 0;
+    /* 相位与超时仍按 spinStart 连续计算，收尾时长另从完成时刻起算 */
+    if (!p->spinDone) p->spinDoneAt = qs_now();
+    p->spinDone = 1;
+    return 1;
 }
 
 int perf_spin_tick(Perf *p, DWORD now, int *ended)
 {
     if (ended) *ended = 0;
     if (!p->spinning) return 0;
-    if ((DWORD)(now - p->spinStart) >= PERF_SPIN_TIMEOUT_MS) {
+    if ((DWORD)(now - p->spinStart) >= PERF_SPIN_TIMEOUT_MS ||
+        (p->spinDone &&
+         (DWORD)(now - p->spinDoneAt) >= PERF_SPIN_MIN_SHOW_MS)) {
         p->spinning = 0;
+        p->spinDone = 0;
         if (ended) *ended = 1;
         return 0;
     }

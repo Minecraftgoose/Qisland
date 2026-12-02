@@ -19,6 +19,7 @@
 #include "settings.h"
 #include "ui.h"
 #include "dlui.h"
+#include "alarm.h"
 
 struct App {
     HINSTANCE inst;
@@ -42,6 +43,7 @@ struct App {
     Settings  settings;
     Ui        ui;
     DlUi      dl;
+    Alarm     alarm;
 
     int       visible, dirty, hover, prevDown, drag, rawOK;
     int       trayOK;

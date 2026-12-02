@@ -25,6 +25,7 @@
 #include "memopt.h"
 #include "qrscan.h"
 #include "qrmark.h"
+#include "alarm.h"
 
 typedef struct { double x, y, w, h; } DBox;
 
@@ -37,6 +38,7 @@ typedef struct {
     DBox memRing;                         /* 性能页内存圆环：与 perf_draw 同源 */
     QrsBoxes qrs;                         /* 扫码中岛：绘制与命中同源 */
     DlBoxes dl;                            /* 下载器中岛：绘制与命中同源 */
+    AlarmBoxes alarm;                      /* 闹钟中岛：绘制与命中同源 */
     double dotsPitch;                     /* 横点间距（= 竖点间距，带密集上限） */
     DBox notify, notifyClose;             /* 即时通知卡片本体 / 右上角关闭 */
     SetBoxes set;                         /* 设置页：绘制与命中同源的稳定几何 */
@@ -53,6 +55,7 @@ static int date_view(int v)  { return cards_draw(v) == DRAW_DATE; }
 static int settings_view(int v) { return cards_draw(v) == DRAW_SETTINGS; }
 static int qrs_view(int v)      { return cards_draw(v) == DRAW_QRS; }
 static int dl_view(int v)       { return cards_draw(v) == DRAW_DL; }
+static int alarm_view(int v)    { return cards_draw(v) == DRAW_ALARM; }
 
 static int hdots_on(int v)
 {
@@ -113,6 +116,13 @@ static DBox d2d(DlBoxR s)
 }
 
 static DBox q2d(QrsBox s)
+{
+    DBox d;
+    d.x = s.x; d.y = s.y; d.w = s.w; d.h = s.h;
+    return d;
+}
+
+static DBox a2d(AlarmBox s)
 {
     DBox d;
     d.x = s.x; d.y = s.y; d.w = s.w; d.h = s.h;
@@ -211,6 +221,21 @@ static void compute(App *a, double W, double H, Boxes *b)
     b->dl.pick      = (DlBoxR){ L0 + 0.755 * W0, H0 * 0.275, 0.140 * W0, H0 * 0.105 };
     b->dl.start     = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.410, 0.790 * W0, H0 * 0.105 };
     b->dl.list      = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.545, 0.790 * W0, H0 * 0.330 };
+
+    /* 闹钟中岛两态各占整块，列表态左栏加右侧竖条，编辑态四行分区，绘制与命中同源 */
+    b->alarm.title   = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.030, 0.660 * W0, H0 * 0.100 };
+    b->alarm.back    = (AlarmBox){ L0 + 0.795 * W0, H0 * 0.040, 0.100 * W0, H0 * 0.080 };
+    b->alarm.list    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.160, 0.660 * W0, H0 * 0.720 };
+    b->alarm.del     = (AlarmBox){ b->alarm.list.x + b->alarm.list.w - ALARM_DEL_W,
+                                   b->alarm.list.y, ALARM_DEL_W, b->alarm.list.h };
+    b->alarm.add     = (AlarmBox){ L0 + 0.790 * W0, H0 * 0.160, 0.088 * W0, H0 * 0.720 };
+    b->alarm.hour    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.150, 0.260 * W0, H0 * 0.190 };
+    b->alarm.colon   = (AlarmBox){ L0 + 0.365 * W0, H0 * 0.150, 0.060 * W0, H0 * 0.190 };
+    b->alarm.minute  = (AlarmBox){ L0 + 0.425 * W0, H0 * 0.150, 0.260 * W0, H0 * 0.190 };
+    b->alarm.week    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.370, 0.790 * W0, H0 * 0.110 };
+    b->alarm.ring    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.510, 0.530 * W0, H0 * 0.110 };
+    b->alarm.preview = (AlarmBox){ L0 + 0.655 * W0, H0 * 0.510, 0.240 * W0, H0 * 0.110 };
+    b->alarm.done    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.660, 0.790 * W0, H0 * 0.120 };
 
     b->play  = (DBox){ L + 0.865 * W, H * 0.46, 0.052 * W, H * 0.36 };
     b->reset = (DBox){ L + 0.925 * W, H * 0.46, 0.052 * W, H * 0.36 };
@@ -418,6 +443,15 @@ void ui_qrs_boxes(const App *a, QrsBoxes *box)
     *box = b.qrs;
 }
 
+void ui_alarm_boxes(const App *a, AlarmBoxes *box)
+{
+    double w, h, r;
+    Boxes b;
+    anim_geometry(&a->anim, &w, &h, &r);
+    compute((App *)a, w * a->u, h * a->u, &b);
+    *box = b.alarm;
+}
+
 void ui_notify_boxes(const App *a, DBoxNotify *body, DBoxNotify *close)
 {
     double w, h, r;
@@ -493,6 +527,20 @@ void ui_layout(App *a, double W, double H)
         add_hit(u, H_DL_PICK,  d2d(b.dl.pick));
         add_hit(u, H_DL_START, d2d(b.dl.start));
         add_hit(u, H_DL_LIST,  d2d(b.dl.list));
+    } else if (alarm_view(a->ui.view)) {
+        if (a->alarm.editing) {
+            add_hit(u, H_ALARM_BACK,    a2d(b.alarm.back));
+            add_hit(u, H_ALARM_HOUR,    a2d(b.alarm.hour));
+            add_hit(u, H_ALARM_MINUTE,  a2d(b.alarm.minute));
+            add_hit(u, H_ALARM_WEEK,    a2d(b.alarm.week));
+            add_hit(u, H_ALARM_RING,    a2d(b.alarm.ring));
+            add_hit(u, H_ALARM_PREVIEW, a2d(b.alarm.preview));
+            add_hit(u, H_ALARM_DONE,    a2d(b.alarm.done));
+        } else {
+            add_hit(u, H_ALARM_ADD,  a2d(b.alarm.add));
+            add_hit(u, H_ALARM_DEL,  a2d(b.alarm.del));
+            add_hit(u, H_ALARM_LIST, a2d(b.alarm.list));
+        }
     } else if (empty_view(a->ui.view) || date_view(a->ui.view)) {
         /* 日期时钟页与留空卡只读，只保留最左竖条的滚轮切档热区 */
     } else {
@@ -599,7 +647,13 @@ void ui_draw(App *a, double W, double H, double k)
         return;
     }
 
-    /* 第三个中岛：多线程下载器，全局任务面板 */
+    /* 闹钟中岛：设定时刻、重复模式与已设闹钟列表 */
+    if (alarm_view(a->ui.view)) {
+        alarm_draw(&a->alarm, a, &b.alarm, k);
+        return;
+    }
+
+    /* 多线程下载器：全局任务面板 */
     if (dl_view(a->ui.view)) {
         dlui_draw(&a->dl, a, &b.dl, k);
         return;
@@ -826,6 +880,19 @@ void ui_activate(App *a, int id, int x, int y)
         ui_qrs_boxes(a, &qb);
         qrs_click(&a->qrscan, a, &qb, x, y);
         qrmark_hide();
+        break;
+    }
+    case H_ALARM_BACK: case H_ALARM_HOUR: case H_ALARM_MINUTE:
+    case H_ALARM_WEEK: case H_ALARM_RING: case H_ALARM_PREVIEW:
+    case H_ALARM_DONE: case H_ALARM_ADD:
+    case H_ALARM_LIST: case H_ALARM_DEL: {
+        AlarmBoxes ab;
+        double w, h, r;
+        ui_alarm_boxes(a, &ab);
+        alarm_click(&a->alarm, a, &ab, x, y);
+        anim_geometry(&a->anim, &w, &h, &r);
+        ui_layout(a, w * a->u, h * a->u);   /* 两态热区不同，切态立刻刷新 */
+        a->dirty = 1;
         break;
     }
     case H_ABOUT_REPO:
@@ -1075,6 +1142,32 @@ static void wheel_core(App *a, int delta, int horiz)
         return;
     }
 
+    /* 闹钟中岛：添加态只在时间读数上调时，列表态只在列表上翻行 */
+    if (alarm_view(a->ui.view)) {
+        AlarmBoxes ab;
+        ui_alarm_boxes(a, &ab);
+        int inList = (double)c.x >= ab.list.x &&
+                     (double)c.x < ab.list.x + ab.list.w &&
+                     (double)c.y >= ab.list.y &&
+                     (double)c.y < ab.list.y + ab.list.h;
+        int editing = a->alarm.editing;
+        seg = editing ? alarm_wheel_seg(&ab, c.x, c.y) : -1;
+        if ((editing && seg >= 0) || (!editing && inList)) {
+            a->wheelAccum += delta;
+            while (a->wheelAccum >= WHEEL_DELTA ||
+                   a->wheelAccum <= -WHEEL_DELTA) {
+                int st = a->wheelAccum > 0 ? 1 : -1;
+                a->wheelAccum -= st * WHEEL_DELTA;
+                if (editing) alarm_adjust(&a->alarm, seg, st);
+                else alarm_scroll(&a->alarm, &ab, -st);
+                a->dirty = 1;
+            }
+        } else {
+            a->wheelAccum = 0;
+        }
+        return;
+    }
+
     if (settings_view(a->ui.view) &&
         (settings_tab(&a->settings) == SET_TAB_ABOUT ||
          settings_tab(&a->settings) == SET_TAB_UPDATE)) {
@@ -1169,6 +1262,15 @@ void ui_poll(App *a)
         if (hid != H_NONE) hr = ui_hit_rect(a, hid);
         else SetRect(&hr, 0, 0, 0, 0);
         tooltip_tick(a, hid, &hr, qs_now());
+    }
+
+    /* 闹钟列表悬浮行：只在跨行时置脏，静止零重绘 */
+    if (alarm_view(a->ui.view) && over) {
+        AlarmBoxes ab;
+        ui_alarm_boxes(a, &ab);
+        if (alarm_hover(&a->alarm, &ab, c.x, c.y)) a->dirty = 1;
+    } else if (a->alarm.hoverRow != -1) {
+        a->alarm.hoverRow = -1;
     }
 
     /* 悬浮数字段：只在跨段时置脏，鼠标在同一段内移动不产生重绘 */

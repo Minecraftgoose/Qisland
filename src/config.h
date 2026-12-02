@@ -157,6 +157,7 @@
 /* 内存环加载动画：点击优化内存时旋转，整理完成消息到达后恢复 */
 #define PERF_SPIN_PERIOD_MS 1150
 #define PERF_SPIN_TIMEOUT_MS 45000
+#define PERF_SPIN_MIN_SHOW_MS 720      /* 完成消息后仍要展示的最短时间，避免整理太快导致 0 帧 */
 #define PERF_SPIN_ARC    1.7593        /* 旋转段弧长，约 0.28 圈 */
 #define PERF_SPIN_HEAD   0.12          /* 弧首渐入宽度 */
 #define PERF_SPIN_FADE   0.45          /* 弧尾明度衰减 */

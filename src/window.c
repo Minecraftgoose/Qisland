@@ -256,8 +256,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         dlui_on_done(a, (int)wp, (void *)lp);
         return 0;
     case WM_APP_MEMOPT_DONE:
-        perf_spin_end(&a->perf);
-        perf_force_sample(&a->perf);
+        /* 提权进程可能几十毫秒就干完活，不能在这里直接停动画 */
+        if (!perf_spin_done(&a->perf)) perf_force_sample(&a->perf);
         a->dirty = 1;
         return 0;
     case WM_APP_QRS_DONE:

@@ -23,6 +23,7 @@
 #include "font_dl.h"
 #include "dl_engine.h"
 #include "dlui.h"
+#include "alarm.h"
 
 DWORD qs_now(void) { return GetTickCount(); }
 double qs_clamp(double v, double a, double b) { return v < a ? a : (v > b ? b : v); }
@@ -87,6 +88,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     }
     sys_init(&a->sys);
     countdown_init(&a->cd);
+    alarm_init(&a->alarm);
     note_init(&a->note);
     perf_init(&a->perf);
     clip_init(&a->clip, a);       /* 需要 hwnd：注册剪贴板 listener */
@@ -126,6 +128,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
             swAnim = settings_tick(&a->settings, dt);
             if (!a->qrscan.capturing) ui_poll(a);
             clip_poll(&a->clip, a);
+            alarm_tick(&a->alarm, a, now);
             notify_tick(&a->notify, a, now);
             if (sys_poll(&a->sys, a->hwnd)) a->dirty = 1;
 
@@ -188,6 +191,7 @@ cleanup:
     audio_shutdown();           /* 环回线程不碰窗口，先收手再销毁画布 */
     input_shutdown(a);          /* 编辑中会先保存便签 */
     note_shutdown(&a->note);
+    alarm_shutdown(&a->alarm);
     clip_shutdown(&a->clip, a);
     qrs_shutdown(&a->qrscan);
     balloon_shutdown(a);        /* UnhookWinEvent，退出前反注册 */

@@ -7,6 +7,7 @@
 #include "clip.h"
 #include "qrscan.h"
 #include "dlui.h"
+#include "alarm.h"
 
 enum {
     H_NONE = 0,
@@ -45,7 +46,17 @@ enum {
     H_DL_PATH,         /* 下载器中岛：保存位置输入框 */
     H_DL_PICK,         /* 下载器中岛：选择保存位置 */
     H_DL_START,        /* 下载器中岛：开始下载 / 进度按钮 */
-    H_DL_LIST          /* 下载器中岛：全局任务列表 */
+    H_DL_LIST,         /* 下载器中岛：全局任务列表 */
+    H_ALARM_BACK,      /* 闹钟添加态：标题右侧返回图标 */
+    H_ALARM_HOUR,      /* 闹钟添加态：小时读数，悬浮滚轮调 */
+    H_ALARM_MINUTE,    /* 闹钟添加态：分钟读数，悬浮滚轮调 */
+    H_ALARM_WEEK,      /* 闹钟添加态：7 个星期按钮，序号由坐标算 */
+    H_ALARM_RING,      /* 闹钟添加态：铃声选择框 */
+    H_ALARM_PREVIEW,   /* 闹钟添加态：试听 */
+    H_ALARM_DONE,      /* 闹钟添加态：完成 */
+    H_ALARM_ADD,       /* 闹钟列表态：右侧竖条 */
+    H_ALARM_LIST,      /* 闹钟列表态：列表行切换启用 */
+    H_ALARM_DEL        /* 闹钟列表态：列表行删除 */
 };
 
 typedef struct { RECT rc; int id; } HitRect;
@@ -73,6 +84,7 @@ void  ui_clip_box(const App *a, ClipBox *box);
 void  ui_clip_clear_box(const App *a, ClipBox *box);
 void  ui_qrs_boxes(const App *a, QrsBoxes *box);
 void  ui_dl_boxes(const App *a, DlBoxes *box);
+void  ui_alarm_boxes(const App *a, AlarmBoxes *box);
 void  ui_notify_boxes(const App *a, DBoxNotify *body, DBoxNotify *close);
 
 double ui_dots_pitch(double cardH, double u);

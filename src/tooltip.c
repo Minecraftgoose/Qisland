@@ -29,6 +29,16 @@ const WCHAR *tooltip_text(int id)
     case H_CLIP_CLEAR:   return L"清空历史";
     case H_NOTIFY_CLOSE: return L"关闭通知";
     case H_HDOTS:        return L"滚轮切换卡片，点击跳转";
+    case H_ALARM_BACK:    return L"返回列表";
+    case H_ALARM_HOUR:    return L"滚轮调整小时";
+    case H_ALARM_MINUTE:  return L"滚轮调整分钟";
+    case H_ALARM_WEEK:    return L"点击选择生效的星期";
+    case H_ALARM_RING:    return L"切换铃声";
+    case H_ALARM_PREVIEW: return L"试听当前铃声";
+    case H_ALARM_DONE:    return L"保存并返回列表";
+    case H_ALARM_ADD:     return L"添加闹钟";
+    case H_ALARM_LIST:    return L"点击启用或关闭";
+    case H_ALARM_DEL:     return L"删除这条闹钟";
     default:             return NULL;
     }
 }

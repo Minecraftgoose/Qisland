@@ -114,6 +114,7 @@ jobs:
           test -f "$S/源码/src/font_dl.c"
           test -f "$S/源码/src/dl_engine.c"
           test -f "$S/源码/src/dlui.c"
+          test -f "$S/源码/src/alarm.c"
           test -f "$S/源码/src/glow.c"
           test -f "$S/源码/nsis/Qisland.nsi"
           test -f "$S/软件/Qisland/assets/fa-solid-900.ttf"
@@ -152,7 +153,7 @@ jobs:
               return ver, f"{a}.{b}.{c}.{d}", f"{a},{b},{c},{d}", bool(re.search(r"[-+]", m.group(5)))
 
           cur = re.search(r'QI_VERSION_STR\s+"([^"]+)"', open(vh, encoding="utf-8").read())
-          current = cur.group(1) if cur else "0.3.7.7"
+          current = cur.group(1) if cur else "0.3.7.8"
           ref = os.environ.get("GITHUB_REF", "")
           tag = os.environ.get("INPUT_TAG", "").strip() or (
               ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "")

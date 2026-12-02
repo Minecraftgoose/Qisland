@@ -34,6 +34,9 @@ int  dl_fetch(const char *const *urls, int nsrc, const WCHAR *dst,
               volatile LONG *abort, DlProgress progress, void *pctx,
               char *err, int errcap);
 
+/* 下载相关事件统一追加到 %TEMP% 下日志，供各调用点记录 */
+void dl_log_line(const char *fmt, ...);
+
 int  dl_snapshot(DlView *out, int cap);
 int  dl_busy(void);
 void dl_cancel(int id);

@@ -178,10 +178,16 @@ static void set_raw(UpdMsg *m, const WCHAR *stage, DWORD status,
                     DWORD winerr, const WCHAR *winext)
 {
     WCHAR t[1200], wu[1024], path[1024];
+    char ustage[256];
     int hasBody = (body && len > 0);
     int wn = 0, srcN, shown = 0;
     WCHAR *wide, *show;
 
+    WideCharToMultiByte(CP_UTF8, 0, stage, -1, ustage, sizeof(ustage), NULL, NULL);
+    ustage[sizeof(ustage) - 1] = 0;
+    dl_log_line("[检查更新] 失败 | 阶段=%s | HTTP=%lu | Win32=%lu | 响应=%d 字节 | URL=%s",
+                ustage, (unsigned long)status, (unsigned long)winerr, len,
+                url ? url : "");
     m->kind   = UPD_KIND_ERROR;
     m->status = status;
     wcscpy(m->title, L"检查更新失败");
@@ -468,13 +474,18 @@ static DWORD WINAPI upd_thread(LPVOID arg)
     MultiByteToWideChar(CP_UTF8, 0, api, -1, wapi, 512);
 
     net_begin(c, 1);
+    dl_log_line("[检查更新] 请求开始 | URL=%s", api);
     ok = http_get_ex(api, UPD_HEADERS, &json, &jlen, &st,
                      &c->slots, UPD_TIMEOUT_MS, &we, ext, 512);
+    dl_log_line("[检查更新] WinINet | HTTP=%lu | Win32=%lu | 响应=%d 字节 | 结果=%s",
+                (unsigned long)st, (unsigned long)we, jlen, ok ? "成功" : "失败");
     if (!ok && !READ(&c->slots.abort)) {
         /* Win7 的 Schannel 常没开 TLS 1.2，WinINet 直接握手失败； WinHTTP 显式请求 TLS 1.2 再试一次，不依赖外部 exe。 */
         int wok = qi_winhttp_get(wapi, UPD_HEADERS, &wjson, &wlen, &wst,
                                  &c->slots.abort, &c->slots.whReq,
                                  UPD_TIMEOUT_MS);
+        dl_log_line("[检查更新] WinHTTP 兜底 | HTTP=%lu | 响应=%d 字节 | 结果=%s",
+                    (unsigned long)wst, wlen, wok ? "成功" : "失败");
         if (wok) {
             free(json); json = wjson; jlen = wlen; st = wst;
             wjson = NULL; ok = 1;
@@ -511,6 +522,8 @@ static DWORD WINAPI upd_thread(LPVOID arg)
                 set_raw(m, L"API（读不到版本号）", 200, json, jlen, api, 0, NULL);
             } else {
                 
+                dl_log_line("[检查更新] 成功 | tag=%s | 当前=%s | 响应=%d 字节",
+                            tag, QI_VERSION_STR, jlen);
                 tag_to_ui(tag, wtag, 64);
                 parse_ver(QI_VERSION_STR, &cma, &cmi, &cpa, &cre);
                 if (ver_cmp(maj, min, pat, rev, cma, cmi, cpa, cre) <= 0) {

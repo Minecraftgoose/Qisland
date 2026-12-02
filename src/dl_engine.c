@@ -52,9 +52,53 @@ static int finalize(DlTask *t, const WCHAR *tmp);
 
 static DlTask          g_tasks[DL_MAX_TASKS];
 static CRITICAL_SECTION g_lock;
+static CRITICAL_SECTION g_logLock;
 static volatile LONG    g_shutdown;
 static int              g_nextId = 1;
 static int              g_inited;
+
+#define DL_LOG_FILE  L"Qisland_dl_log.txt"
+
+static void w2u(const WCHAR *w, char *u, int cap)
+{
+    if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, u, cap, NULL, NULL)) u[0] = 0;
+    u[cap - 1] = 0;
+}
+
+/* 所有下载事件追加到 %TEMP% 下同一份日志，每次启动重写文件头 */
+void dl_log_line(const char *fmt, ...)
+{
+    SYSTEMTIME st;
+    WCHAR path[MAX_PATH];
+    char stamp[64], line[2048];
+    HANDLE h;
+    DWORD wr = 0;
+    int n;
+    va_list ap;
+    GetLocalTime(&st);
+    _snprintf(stamp, sizeof(stamp), "[%02u-%02u %02u:%02u:%02u.%03u] ",
+              (unsigned)st.wMonth, (unsigned)st.wDay, (unsigned)st.wHour,
+              (unsigned)st.wMinute, (unsigned)st.wSecond,
+              (unsigned)st.wMilliseconds);
+    stamp[sizeof(stamp) - 1] = 0;
+    va_start(ap, fmt);
+    n = _vsnprintf(line, sizeof(line) - 2, fmt, ap);
+    va_end(ap);
+    if (n < 0) n = (int)sizeof(line) - 2;
+    line[n] = 0;
+    if (!GetTempPathW(MAX_PATH, path)) return;
+    wcscat(path, DL_LOG_FILE);
+    EnterCriticalSection(&g_logLock);
+    h = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL,
+                    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        WriteFile(h, stamp, (DWORD)strlen(stamp), &wr, NULL);
+        WriteFile(h, line, (DWORD)n, &wr, NULL);
+        WriteFile(h, "\r\n", 2, &wr, NULL);
+        CloseHandle(h);
+    }
+    LeaveCriticalSection(&g_logLock);
+}
 
 static void err_set(DlTask *t, const char *fmt, ...)
 {
@@ -63,6 +107,7 @@ static void err_set(DlTask *t, const char *fmt, ...)
     _vsnprintf(t->err, DL_ERR_CHARS - 1, fmt, ap);
     va_end(ap);
     t->err[DL_ERR_CHARS - 1] = 0;
+    dl_log_line("[错误] %s", t->err);
 }
 
 static int cancelled(DlTask *t)
@@ -573,11 +618,32 @@ static int attempt(DlTask *t, const char *url, int allowMulti)
 /* ---------------- 公共接口 ---------------- */
 void dl_engine_init(void)
 {
+    WCHAR path[MAX_PATH];
+    char hdr[160];
+    SYSTEMTIME st;
+    HANDLE h;
+    DWORD wr = 0;
     if (g_inited) return;
     InitializeCriticalSection(&g_lock);
+    InitializeCriticalSection(&g_logLock);
     ZeroMemory(g_tasks, sizeof(g_tasks));
     curl_global_init(CURL_GLOBAL_DEFAULT);
     g_inited = 1;
+    GetLocalTime(&st);
+    _snprintf(hdr, sizeof(hdr),
+              "[Qisland 下载日志] v%s %02u-%02u %02u:%02u:%02u\r\n",
+              QI_VERSION_STR, (unsigned)st.wMonth, (unsigned)st.wDay,
+              (unsigned)st.wHour, (unsigned)st.wMinute, (unsigned)st.wSecond);
+    hdr[sizeof(hdr) - 1] = 0;
+    if (GetTempPathW(MAX_PATH, path)) {
+        wcscat(path, DL_LOG_FILE);
+        h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                        FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h != INVALID_HANDLE_VALUE) {
+            WriteFile(h, hdr, (DWORD)strlen(hdr), &wr, NULL);
+            CloseHandle(h);
+        }
+    }
 }
 
 void dl_engine_shutdown(void)
@@ -610,6 +676,29 @@ static DlTask *new_task(void)
     return &g_tasks[oldest];
 }
 
+/* 失败时把原始数据写到临时目录，界面通知之外留一份可查记录 */
+static void log_error(DlTask *t)
+{
+    WCHAR path[MAX_PATH];
+    char head[DL_LABEL_CHARS * 4];
+    char body[DL_ERR_CHARS + 512];
+    HANDLE h;
+    DWORD wr = 0;
+    if (!GetTempPathW(MAX_PATH, path)) return;
+    wcscat(path, L"Qisland_dl_error.txt");
+    WideCharToMultiByte(CP_UTF8, 0, t->label, -1, head, sizeof(head), NULL, NULL);
+    head[sizeof(head) - 1] = 0;
+    _snprintf(body, sizeof(body), "[任务] %s\n[源] %s\n[URL] %s\n%s\n",
+              head, t->source, t->curSrc,
+              t->err[0] ? t->err : "[响应] 引擎未返回错误文本");
+    body[sizeof(body) - 1] = 0;
+    h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                    FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return;
+    WriteFile(h, body, (DWORD)strlen(body), &wr, NULL);
+    CloseHandle(h);
+}
+
 int dl_fetch(const char *const *urls, int nsrc, const WCHAR *dst,
              int kind, int validate, const WCHAR *label,
              volatile LONG *abort, DlProgress progress, void *pctx,
@@ -617,6 +706,7 @@ int dl_fetch(const char *const *urls, int nsrc, const WCHAR *dst,
 {
     DlTask *t;
     HANDLE mon;
+    char uLabel[DL_LABEL_CHARS * 4], uDst[MAX_PATH * 4];
     int i, ok = 0;
     if (!g_inited || !urls || nsrc < 1 || !dst || !dst[0]) return 0;
     if (nsrc > DL_MAX_SOURCES) nsrc = DL_MAX_SOURCES;
@@ -637,11 +727,18 @@ int dl_fetch(const char *const *urls, int nsrc, const WCHAR *dst,
     t->pctx = pctx;
     SET(&t->monitorRun, 1);
     LeaveCriticalSection(&g_lock);
+    w2u(t->label, uLabel, sizeof(uLabel));
+    w2u(t->dst, uDst, sizeof(uDst));
+    dl_log_line("[任务开始] %s | 类型=%d | 源=%d | 目标=%s",
+                uLabel, kind, nsrc, uDst);
     mon = CreateThread(NULL, 0, monitor, t, 0, NULL);
 
     for (i = 0; i < nsrc; i++) {
         if (cancelled(t)) break;
+        dl_log_line("[源 %d/%d] %s -> 开始", i + 1, nsrc, t->src[i]);
         if (attempt(t, t->src[i], 1) == CH_OK) { ok = 1; break; }
+        dl_log_line("[源 %d/%d] %s -> 失败，换下一个",
+                    i + 1, nsrc, t->src[i]);
     }
     SET(&t->monitorRun, 0);
     if (mon) { WaitForSingleObject(mon, 2000); CloseHandle(mon); }
@@ -660,6 +757,10 @@ int dl_fetch(const char *const *urls, int nsrc, const WCHAR *dst,
         strncpy(err, t->err, errcap - 1);
         err[errcap - 1] = 0;
     }
+    if (!ok && !cancelled(t)) log_error(t);
+    dl_log_line("[任务结束] %s | 结果=%s | %I64d/%I64d 字节 | 源=%s | URL=%s",
+                uLabel, cancelled(t) ? "取消" : (ok ? "成功" : "失败"),
+                t->done, t->total, t->source, t->curSrc);
     return ok;
 }
 

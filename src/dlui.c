@@ -338,8 +338,11 @@ static DWORD WINAPI job_thread(LPVOID arg)
     char err[DL_ERR_CHARS] = "";
     int ok;
     src[0] = j->url;
+    dl_log_line("[手动下载] 开始 | URL=%s", j->url);
     ok = dl_fetch(src, 1, j->dst, DL_KIND_MANUAL, DL_VAL_NONE, j->label,
                   &j->abort, tick_cb, (void *)j->hwnd, err, sizeof(err));
+    dl_log_line("[手动下载] 结束 | 结果=%s | URL=%s",
+                ok ? "成功" : "失败", j->url);
     PostMessageW(j->hwnd, WM_APP_DLUI_DONE, (WPARAM)ok, (LPARAM)j);
     return 0;
 }

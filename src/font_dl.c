@@ -105,6 +105,7 @@ static void log_fail(const char *body)
     if (h == INVALID_HANDLE_VALUE) return;
     WriteFile(h, body, (DWORD)n, &wr, NULL);
     CloseHandle(h);
+    dl_log_line("[字体] 失败，原始数据见 Qisland_font_error.txt");
 }
 
 static DWORD WINAPI dl_thread(LPVOID arg)
@@ -116,12 +117,13 @@ static DWORD WINAPI dl_thread(LPVOID arg)
     (void)arg;
 
     font_dl_cache_path(ttf, MAX_PATH);
-    if (present(ttf)) return 0;
+    if (present(ttf)) { dl_log_line("[字体] 跳过：缓存已存在"); return 0; }
     installed_path(inst, MAX_PATH);
-    if (present(inst)) return 0;
+    if (present(inst)) { dl_log_line("[字体] 跳过：安装目录已有字体"); return 0; }
     stamp_path(stamp, MAX_PATH);
-    if (recently_failed(stamp)) return 0;
+    if (recently_failed(stamp)) { dl_log_line("[字体] 跳过：退避时间内"); return 0; }
     ensure_dirs();
+    dl_log_line("[字体] 开始下载 | 源=%d", 4);
 
     _snprintf(proxyMain, sizeof(proxyMain), "%s%s",
               QI_GHPROXY_PREFIX, OPPO_RAW_MAIN);

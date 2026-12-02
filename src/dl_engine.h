@@ -9,6 +9,7 @@
 #define DL_URL_CHARS     1024
 #define DL_LABEL_CHARS   128
 #define DL_ERR_CHARS     1024
+#define DL_TTF_MIN_BYTES 1048576        /* 有效 OPPO Sans 4.0 约 22.7 MB */
 
 enum { DL_KIND_MANUAL = 0, DL_KIND_UPDATE = 1, DL_KIND_FONT = 2 };
 enum { DL_VAL_NONE = 0, DL_VAL_PE = 1, DL_VAL_TTF = 2 };
@@ -36,6 +37,10 @@ int  dl_fetch(const char *const *urls, int nsrc, const WCHAR *dst,
 
 /* 下载相关事件统一追加到 %TEMP% 下日志，供各调用点记录 */
 void dl_log_line(const char *fmt, ...);
+
+/* TTF 有效性：sfnt 魔数 00 01 00 00 + 最小体积。
+   引擎落盘校验与字体缓存存在性判断共用同一套标准，避免两处数值漂移。 */
+int  dl_ttf_valid(const WCHAR *path);
 
 int  dl_snapshot(DlView *out, int cap);
 int  dl_busy(void);

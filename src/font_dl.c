@@ -33,9 +33,15 @@ static void installed_path(WCHAR *out, size_t cap)
     out[cap - 1] = 0;
 }
 
-static int present(const WCHAR *p)
+/* 「已有字体」必须是能真正加载的 TTF：仅存在不算数。
+   下载中途崩溃 / 断电留下的 0 字节残片，以前会被当成缓存命中而永不重下，
+   界面只能悄悄回退 Segoe UI。校验标准与引擎落盘校验共用 dl_ttf_valid。 */
+static int valid_font(const WCHAR *p, const char *what)
 {
-    return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES;
+    if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) return 0;
+    if (dl_ttf_valid(p)) return 1;
+    dl_log_line("[字体] %s 存在但无效（sfnt 魔数或体积不符），不计入缓存命中", what);
+    return 0;
 }
 
 static void ensure_dirs(void)
@@ -74,9 +80,12 @@ static DWORD WINAPI dl_thread(LPVOID arg)
     (void)arg;
 
     font_dl_cache_path(ttf, MAX_PATH);
-    if (present(ttf)) { dl_log_line("[字体] 跳过：缓存已存在"); return 0; }
+    if (valid_font(ttf, "缓存")) { dl_log_line("[字体] 跳过：缓存已存在"); return 0; }
     installed_path(inst, MAX_PATH);
-    if (present(inst)) { dl_log_line("[字体] 跳过：安装目录已有字体"); return 0; }
+    if (valid_font(inst, "安装目录字体")) {
+        dl_log_line("[字体] 跳过：安装目录已有字体");
+        return 0;
+    }
     ensure_dirs();
     dl_log_line("[字体] 开始下载 | 源=%d", 4);
 

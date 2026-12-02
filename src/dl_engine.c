@@ -337,7 +337,7 @@ static int run_single(DlTask *t, const char *url)
 }
 
 /* ---------------- 多线程：PCL2 动态分片 ---------------- */
-typedef struct { DlTask *t; int ci; FILE *fp; int cut; } ChunkW;
+typedef struct { DlTask *t; int ci; FILE *fp; int cut, ioerr; } ChunkW;
 
 static size_t chunk_write(char *ptr, size_t size, size_t n, void *user)
 {
@@ -354,7 +354,9 @@ static size_t chunk_write(char *ptr, size_t size, size_t n, void *user)
     ch->pos += (LONGLONG)wr;
     w->t->done += (LONGLONG)wr;
     LeaveCriticalSection(&g_lock);
-    if (wr != len) return 0;
+    /* 返回 0 是 libcurl 唯一支持的中途收口方式，段收满/被让位时都会走到这里；
+       libcurl 一律记成 CURLE_WRITE_ERROR，所以必须另用 ioerr 区分真写盘失败 */
+    if (wr != len) { w->ioerr = 1; return 0; }
     return w->cut ? 0 : size * n;
 }
 
@@ -490,7 +492,7 @@ static int fetch_chunk(DlTask *t, int ci, const char *url)
     part_path(t, ci, part, MAX_PATH);
     w.fp = _wfopen(part, L"ab");
     if (!w.fp) return CH_NEXT;
-    w.t = t; w.ci = ci; w.cut = 0;
+    w.t = t; w.ci = ci; w.cut = 0; w.ioerr = 0;
     _snprintf(range, sizeof(range), "%I64d-%I64d", start, end);
     range[sizeof(range) - 1] = 0;
     c = curl_easy_init();
@@ -503,8 +505,12 @@ static int fetch_chunk(DlTask *t, int ci, const char *url)
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &http);
     curl_easy_cleanup(c);
     fclose(w.fp);
-    if (res != CURLE_OK && errbuf[0])
-        dl_log_line("[分片 %d] CURL 详情 | %s | %s", ci, curl_easy_strerror(res), errbuf);
+    /* 预期收口（cut=1）会被 libcurl 报成 WRITE_ERROR，不写日志；
+       真写盘失败、或非刹车导致的 curl 错误仍留原始错误文本 */
+    if (res != CURLE_OK && errbuf[0] && (w.ioerr || !w.cut))
+        dl_log_line("[分片 %d] %s | %s | %s", ci,
+                    w.ioerr ? "写盘失败" : "传输错误",
+                    curl_easy_strerror(res), errbuf);
 
     EnterCriticalSection(&g_lock);
     got = t->chunks[ci].pos;
@@ -515,8 +521,9 @@ static int fetch_chunk(DlTask *t, int ci, const char *url)
 
     if (http == 200 || http == 416) return CH_SINGLE;
     if (http >= 400) return CH_NEXT;
+    /* 收满即成功（含被让位后边界缩小的情况）；没收满一律重试，
+       预期刹车与真失败都靠 got 判定，不靠 CURLcode */
     if (got >= end + 1) return CH_OK;
-    if (res != CURLE_OK && !w.cut) return CH_RETRY;
     return CH_RETRY;
 }
 
@@ -605,9 +612,9 @@ static int merge_parts(DlTask *t, WCHAR *tmp, int cap)
     return 1;
 }
 
-static int validate_file(DlTask *t, const WCHAR *p)
+int dl_ttf_valid(const WCHAR *path)
 {
-    HANDLE h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL,
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     LARGE_INTEGER sz;
     unsigned char sig[4] = { 0 };
@@ -618,12 +625,30 @@ static int validate_file(DlTask *t, const WCHAR *p)
     GetFileSizeEx(h, &sz);
     ReadFile(h, sig, 4, &got, NULL);
     CloseHandle(h);
+    ok = (got == 4 && sig[0] == 0x00 && sig[1] == 0x01 &&
+          sig[2] == 0x00 && sig[3] == 0x00 &&
+          sz.QuadPart >= DL_TTF_MIN_BYTES);
+    return ok;
+}
+
+static int validate_file(DlTask *t, const WCHAR *p)
+{
+    HANDLE h;
+    LARGE_INTEGER sz;
+    unsigned char sig[4] = { 0 };
+    DWORD got = 0;
+    int ok;
+    if (t->validate == DL_VAL_TTF) return dl_ttf_valid(p);
+    h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    sz.QuadPart = 0;
+    GetFileSizeEx(h, &sz);
+    ReadFile(h, sig, 4, &got, NULL);
+    CloseHandle(h);
     if (t->validate == DL_VAL_PE)
         ok = (got >= 2 && sig[0] == 'M' && sig[1] == 'Z' &&
               sz.QuadPart >= 65536);
-    else if (t->validate == DL_VAL_TTF)
-        ok = (got == 4 && sig[0] == 0x00 && sig[1] == 0x01 &&
-              sig[2] == 0x00 && sig[3] == 0x00 && sz.QuadPart >= 1048576);
     else
         ok = (sz.QuadPart > 0);
     return ok;

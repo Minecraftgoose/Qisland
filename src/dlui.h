@@ -18,6 +18,7 @@ typedef struct {
     int      urlLen, pathLen;
     int      focus;               /* 0 无 / 1 地址 / 2 保存位置 */
     int      caret;
+    int      anchor;              /* 选区另一端，-1 = 无选区 */
     int      hoverPick, hoverStart, hoverRow, hoverEdit;
     int      busy, scroll, lastOk;
     void    *job;

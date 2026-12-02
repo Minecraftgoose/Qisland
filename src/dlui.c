@@ -51,11 +51,65 @@ static void set_len(DlUi *d, int n)
     else { d->pathLen = n; d->path[n] = 0; }
 }
 
+/* 选区：[min(anchor,caret), max(...))，与便签同一套 Ctrl/Shift 习惯 */
+static int has_sel(const DlUi *d)
+{
+    return d->anchor >= 0 && d->anchor != d->caret;
+}
+
+static void sel_range(const DlUi *d, int *s, int *e)
+{
+    if (d->anchor < 0) { *s = *e = d->caret; return; }
+    if (d->anchor < d->caret) { *s = d->anchor; *e = d->caret; }
+    else { *s = d->caret; *e = d->anchor; }
+}
+
+static void delete_sel(DlUi *d)
+{
+    WCHAR *f;
+    int len, s, e, i;
+    if (!has_sel(d) || d->focus == 0) return;
+    f = field(d, &len);
+    sel_range(d, &s, &e);
+    for (i = e; i < len; i++) f[s + (i - e)] = f[i];
+    set_len(d, len - (e - s));
+    d->caret = s;
+    d->anchor = -1;
+}
+
+static void copy_sel(DlUi *d, int cut)
+{
+    WCHAR *f;
+    int len, s, e;
+    HGLOBAL h;
+    WCHAR *p;
+    if (!has_sel(d) || d->focus == 0) return;
+    f = field(d, &len);
+    sel_range(d, &s, &e);
+    if (OpenClipboard(NULL)) {
+        h = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)(e - s + 1) * sizeof(WCHAR));
+        if (h) {
+            p = (WCHAR *)GlobalLock(h);
+            if (p) {
+                memcpy(p, f + s, (size_t)(e - s) * sizeof(WCHAR));
+                p[e - s] = 0;
+                GlobalUnlock(h);
+                EmptyClipboard();
+                if (!SetClipboardData(CF_UNICODETEXT, h))
+                    GlobalFree(h);              /* 失败时所有权仍在自己 */
+            } else GlobalFree(h);
+        }
+        CloseClipboard();
+    }
+    if (cut) delete_sel(d);
+}
+
 static void insert(DlUi *d, const WCHAR *s, int n)
 {
     WCHAR *f;
     int len, i, cap;
     if (n <= 0 || d->focus == 0) return;
+    if (has_sel(d)) delete_sel(d);
     f = field(d, &len);
     cap = DLUI_TEXT_MAX - 1;
     if (len + n > cap) n = cap - len;
@@ -70,7 +124,9 @@ static void backspace(DlUi *d)
 {
     WCHAR *f;
     int len, i;
-    if (d->focus == 0 || d->caret <= 0) return;
+    if (d->focus == 0) return;
+    if (has_sel(d)) { delete_sel(d); return; }
+    if (d->caret <= 0) return;
     f = field(d, &len);
     for (i = d->caret - 1; i < len - 1; i++) f[i] = f[i + 1];
     d->caret--;
@@ -82,6 +138,7 @@ static void del(DlUi *d)
     WCHAR *f;
     int len, i;
     if (d->focus == 0) return;
+    if (has_sel(d)) { delete_sel(d); return; }
     f = field(d, &len);
     if (d->caret >= len) return;
     for (i = d->caret; i < len - 1; i++) f[i] = f[i + 1];
@@ -188,6 +245,7 @@ static void activate(App *a, int on)
 static void focus_begin(DlUi *d, App *a, int which)
 {
     d->focus = which;
+    d->anchor = -1;
     d->caret = (which == 1) ? d->urlLen : d->pathLen;
     d->caretTick = GetTickCount();
     activate(a, 1);
@@ -204,6 +262,7 @@ void dlui_blur(App *a)
     DlUi *d = &a->dl;
     if (!d->focus) return;
     d->focus = 0;
+    d->anchor = -1;
     activate(a, 0);
     mark(a);
 }
@@ -217,6 +276,7 @@ int dlui_message(App *a, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg) {
     case WM_KILLFOCUS:
         d->focus = 0;
+        d->anchor = -1;
         {
             HWND h = a->hwnd;
             LONG ex;
@@ -254,6 +314,8 @@ int dlui_message(App *a, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CHAR: {
         WCHAR ch = (WCHAR)wp;
+        /* Ctrl+字母产生的控制字符不进文本（Ctrl+V 已在 KEYDOWN 处理） */
+        if (ch < 0x20 && ch != 0x08 && ch != 0x0D && ch != 0x1B) return 1;
         if (ch == 0x08) backspace(d);
         else if (ch == 0x0D) { dlui_click(d, a, NULL, -1, -1); return 1; }
         else if (ch == 0x1B) { dlui_blur(a); return 1; }
@@ -265,17 +327,29 @@ int dlui_message(App *a, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_KEYDOWN: {
         int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
         int v = (int)wp;
-        WCHAR *f; int len;
+        int len, s, e, target;
         if (v == VK_ESCAPE) { dlui_blur(a); return 1; }
         if (ctrl && v == 'V') { paste(d, a); mark(a); ime_pos(d, a, NULL); return 1; }
-        if (ctrl && v == 'A') { d->caret = 0; mark(a); return 1; }
-        f = field(d, &len);
-        (void)f;
-        if (v == VK_LEFT) d->caret = qs_iclamp(d->caret - 1, 0, len);
-        else if (v == VK_RIGHT) d->caret = qs_iclamp(d->caret + 1, 0, len);
-        else if (v == VK_HOME) d->caret = 0;
-        else if (v == VK_END) d->caret = len;
+        if (ctrl && v == 'A') {
+            field(d, &len);
+            d->anchor = 0; d->caret = len;
+            mark(a); return 1;
+        }
+        if (ctrl && v == 'C') { copy_sel(d, 0); mark(a); return 1; }
+        if (ctrl && v == 'X') { copy_sel(d, 1); mark(a); ime_pos(d, a, NULL); return 1; }
+        field(d, &len);
+        sel_range(d, &s, &e);
+        if (v == VK_LEFT || v == VK_RIGHT || v == VK_HOME || v == VK_END) {
+            if (shift && d->anchor < 0) d->anchor = d->caret;
+            if (v == VK_LEFT)       target = shift ? d->caret - 1 : (has_sel(d) ? s : d->caret - 1);
+            else if (v == VK_RIGHT) target = shift ? d->caret + 1 : (has_sel(d) ? e : d->caret + 1);
+            else if (v == VK_HOME)  target = 0;
+            else                    target = len;
+            d->caret = qs_iclamp(target, 0, len);
+            if (!shift) d->anchor = -1;
+        }
         else if (v == VK_DELETE) del(d);
         else return 0;
         mark(a);
@@ -387,6 +461,7 @@ static void set_path(DlUi *d, const WCHAR *p)
     d->path[DLUI_TEXT_MAX - 1] = 0;
     d->pathLen = (int)wcslen(d->path);
     d->focus = 2;
+    d->anchor = -1;
     d->caret = d->pathLen;
 }
 
@@ -561,7 +636,15 @@ static void start(DlUi *d, App *a)
     if (!th) {
         d->busy = 0; d->job = NULL; free(j);
         notify_show_fa(&a->notify, a, FA_BELL, L"多线程下载器", L"线程创建失败", 6000);
-    } else CloseHandle(th);
+    } else {
+        CloseHandle(th);
+        /* 任务已把 URL 复制进 DlJob：地址框清空，保存位置原样保留，
+           方便连续粘下一条链接；失败则不 reclaim，留着给用户重试 */
+        d->url[0] = 0;
+        d->urlLen = 0;
+        d->anchor = -1;
+        if (d->focus == 1) d->caret = 0;
+    }
     mark(a);
 }
 
@@ -696,6 +779,18 @@ static void draw_edit(DlUi *d, App *a, const DlBoxes *b, const DlBoxR *e,
     } else {
         canvas_set_clip(c, (int)(e->x + 2), (int)e->y,
                         (int)(e->x + e->w - 2), (int)(e->y + e->h));
+        /* 选中指示先画，文字覆盖其上；配色与便签一致 */
+        if (focused && has_sel(d)) {
+            int s0, e0;
+            double x0, x1;
+            sel_range(d, &s0, &e0);
+            x0 = left + font_measure(f, s, s0, px, 3);
+            x1 = left + font_measure(f, s, e0, px, 3);
+            if (x1 - x0 < 1.0) x1 = x0 + 1.0;
+            canvas_round(c, x0, e->y + 2.0, x1 - x0,
+                         e->h - 4.0, 2.0,
+                         NOTE_SEL_R, NOTE_SEL_G, NOTE_SEL_B, k * NOTE_SEL_K);
+        }
         font_draw_note(f, c, s, px, left, cy, 0,
                        INK_R, INK_G, INK_B, k * 0.95);
         canvas_reset_clip(c);
@@ -826,6 +921,7 @@ void dlui_draw(DlUi *d, App *a, const DlBoxes *b, double k)
 void dlui_init(DlUi *d)
 {
     ZeroMemory(d, sizeof(*d));
+    d->anchor = -1;             /* ZeroMemory 给的是 0，0 是合法选区起点 */
 }
 
 void dlui_shutdown(App *a)

@@ -9,6 +9,7 @@
 #include "qrscan.h"
 #include "qrmark.h"
 #include "dlui.h"
+#include "cards.h"
 #include "countdown.h"
 #include "ui.h"
 #include "input.h"
@@ -57,13 +58,26 @@ static int window_link_cursor(const App *a, int cx, int cy)
     return (a && a->visible && ui_hit(a, cx, cy) == H_ABOUT_REPO);
 }
 
+static int in_dlbox(const DlBoxR *b, int cx, int cy)
+{
+    return (cx >= b->x && cx < b->x + b->w &&
+            cy >= b->y && cy < b->y + b->h);
+}
+
 int window_text_cursor(const App *a, int cx, int cy)
 {
     NoteBox nb;
-    /* 只有展开后的便签页才把文本区当编辑区； 收起(岛)与计时器页都不算。 */
-    if (!a || !a->visible || a->ui.view != NOTE_VIEW || a->anim.exp <= 0.5)
-        return 0;
+    if (!a || !a->visible) return 0;
     if (notify_active(&a->notify)) return 0;   /* 通知卡片不是文本编辑区 */
+    /* 下载器中岛：两个输入框悬停给工型指针，几何与点击命中同源 */
+    if (cards_draw(a->ui.view) == DRAW_DL && a->anim.exp > 0.5) {
+        DlBoxes db;
+        ui_dl_boxes(a, &db);
+        return in_dlbox(&db.urlEdit, cx, cy) ||
+               in_dlbox(&db.pathEdit, cx, cy);
+    }
+    /* 只有展开后的便签页才把文本区当编辑区； 收起(岛)与计时器页都不算。 */
+    if (a->ui.view != NOTE_VIEW || a->anim.exp <= 0.5) return 0;
     ui_note_box(a, &nb);
     return (cx >= nb.x && cx < nb.x + nb.w &&
             cy >= nb.y && cy < nb.y + nb.h);

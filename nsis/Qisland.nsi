@@ -8,8 +8,8 @@
 !define MUI_UNICON  "..\src\qisland.ico"
 
 !define APPNAME      "Qisland"
-!define APPVERSION   "0.3.7.5"
-!define APPVERSION4  "0.3.7.5"
+!define APPVERSION   "0.3.7.6"
+!define APPVERSION4  "0.3.7.6"
 !define UNINSTKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\Qisland"
 !define RUNKEY       "Software\Microsoft\Windows\CurrentVersion\Run"
 !define WNDCLASS     "QislandLayeredClass"
@@ -19,6 +19,7 @@ Var /GLOBAL OldRunValue
 Var /GLOBAL UpgradeMode
 Var /GLOBAL OldVersion
 Var /GLOBAL OldInstDir
+Var /GLOBAL FontKeep          ; 升级时临时备份的 OPPO 字体（旧卸载器会清空 assets）
 
 Name "${APPNAME} v${APPVERSION}"
 OutFile "..\..\软件\Qisland-${APPVERSION}-Setup.exe"
@@ -140,6 +141,16 @@ Section "!${APPNAME}" SEC_MAIN
   ${If} $UpgradeMode == 1
     DetailPrint "Qisland 更新：v$OldVersion -> v${APPVERSION}"
     DetailPrint "沿用安装目录：$INSTDIR"
+    ; 旧卸载器会 Delete "$INSTDIR\assets\*.*"，而 OPPO 字体正好在这里
+    ; （默认 InstallDir 就是 %LOCALAPPDATA%\Qisland）。先备份，装完放回，
+    ; 否则每次升级都会把 22 MB 字体删掉再重新下载一遍。
+    StrCpy $FontKeep ""
+    IfFileExists "$OldInstDir\assets\OPPO Sans 4.0.ttf" 0 font_backup_done
+    InitPluginsDir
+    CreateDirectory "$PLUGINSDIR\fontkeep"
+    CopyFiles /SILENT /FILESONLY "$OldInstDir\assets\OPPO Sans 4.0.ttf" "$PLUGINSDIR\fontkeep"
+    StrCpy $FontKeep "$PLUGINSDIR\fontkeep\OPPO Sans 4.0.ttf"
+font_backup_done:
     IfFileExists "$OldInstDir\uninst.exe" 0 legacy_done
     InitPluginsDir
     Delete "$PLUGINSDIR\QislandOldUninst.exe"
@@ -174,6 +185,12 @@ legacy_done:
   SetOutPath "$INSTDIR\assets"
   File "${SRCDIR}\assets\fa-solid-900.ttf"
   File "${SRCDIR}\assets\notice.wav"
+  ; 把升级前备份的 OPPO 字体放回；全新安装 / 没备份过则跳过，
+  ; 由程序首次启动自行下载。卸载时仍照常清理，不影响卸载语义。
+  StrCmp $FontKeep "" font_restore_done
+  IfFileExists "$FontKeep" 0 font_restore_done
+  CopyFiles /SILENT /FILESONLY "$FontKeep" "$INSTDIR\assets"
+font_restore_done:
 
   SetOutPath "$INSTDIR\LICENSES"
   File "${SRCDIR}\LICENSES\ATTRIBUTION.txt"

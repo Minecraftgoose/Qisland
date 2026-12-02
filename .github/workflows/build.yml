@@ -63,8 +63,30 @@ jobs:
           update: true
           install: >-
             mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-curl
+            mingw-w64-x86_64-curl-winssl
             mingw-w64-x86_64-nsis
+
+      - name: assert TLS backend
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cat > tls_probe.c <<'EOF'
+          #include <curl/curl.h>
+          #include <stdio.h>
+          int main(void) {
+            const curl_version_info_data *v = curl_version_info(CURLVERSION_NOW);
+            printf("%s\n", (v && v->ssl_version) ? v->ssl_version : "(none)");
+            return 0;
+          }
+          EOF
+          gcc tls_probe.c -lcurl -o tls_probe.exe
+          backend="$(./tls_probe.exe)"
+          echo "libcurl SSL backend: $backend"
+          case "$backend" in
+            *Schannel*|*WinSSL*) ;;
+            *) echo "FATAL: 需要 Schannel/WinSSL 后端，当前为 $backend" >&2; exit 1 ;;
+          esac
+          rm -f tls_probe.c tls_probe.exe
 
       - name: make bulid list
         shell: bash
@@ -128,7 +150,7 @@ jobs:
               return ver, f"{a}.{b}.{c}.{d}", f"{a},{b},{c},{d}", bool(re.search(r"[-+]", m.group(5)))
 
           cur = re.search(r'QI_VERSION_STR\s+"([^"]+)"', open(vh, encoding="utf-8").read())
-          current = cur.group(1) if cur else "0.3.7.2"
+          current = cur.group(1) if cur else "0.3.7.3"
           ref = os.environ.get("GITHUB_REF", "")
           tag = os.environ.get("INPUT_TAG", "").strip() or (
               ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "")

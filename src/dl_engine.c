@@ -187,6 +187,10 @@ static void common_setopt(CURL *c, const char *url)
     curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, DL_STALL_SEC);
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+#ifdef CURLSSLOPT_NATIVE_CA
+    /* OpenSSL 后端改用 Windows 系统根证书库 */
+    curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_NATIVE_CA);
+#endif
     curl_easy_setopt(c, CURLOPT_BUFFERSIZE, DL_BUF);
 }
 
@@ -643,6 +647,12 @@ void dl_engine_init(void)
             WriteFile(h, hdr, (DWORD)strlen(hdr), &wr, NULL);
             CloseHandle(h);
         }
+    }
+    {
+        const curl_version_info_data *v = curl_version_info(CURLVERSION_NOW);
+        dl_log_line("[引擎] libcurl %s | SSL 后端=%s",
+                    v && v->version ? v->version : "?",
+                    v && v->ssl_version ? v->ssl_version : "?");
     }
 }
 

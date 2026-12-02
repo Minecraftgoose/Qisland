@@ -4,6 +4,7 @@
 #include "config.h"
 #include "canvas.h"
 #include "font.h"
+#include "glow.h"
 #include "ui.h"
 #include "anim.h"
 #include "about.h"
@@ -279,12 +280,19 @@ static void draw_switch(Canvas *c, const SBox *sw, double v, double k)
     int r = (int)(TRACK_R + (SET_ON_R - TRACK_R) * vv + 0.5);
     int g = (int)(TRACK_G + (SET_ON_G - TRACK_G) * vv + 0.5);
     int bb = (int)(TRACK_B + (SET_ON_B - TRACK_B) * vv + 0.5);
+    int gr, gg, gb;
+    double knob = rad * (1.0 + 0.10 * (1.0 - fabs(vv * 2.0 - 1.0)));
 
+    ctl_glow_tint(r, g, bb, &gr, &gg, &gb);
+    ctl_glow_roundbox(c, sw->x, sw->y, sw->w, sw->h, sw->h * 0.5,
+                      CTL_GLOW_AMP * k * (0.18 + 0.82 * vv), gr, gg, gb);
     canvas_round(c, sw->x, sw->y, sw->w, sw->h, sw->h * 0.5,
                  r, g, bb, k * (0.85 + 0.07 * vv));
+    ctl_glow_disc(c, cx, cy, knob,
+                  CTL_GLOW_AMP * k * 0.70 * (0.25 + 0.75 * vv),
+                  CTL_GLOW_CR, CTL_GLOW_CG, CTL_GLOW_CB);
     /* 圆点经过中点时略胀一点，给出「弹到位」的手感 */
-    canvas_disc(c, cx, cy, rad * (1.0 + 0.10 * (1.0 - fabs(vv * 2.0 - 1.0))),
-                INK_R, INK_G, INK_B, k);
+    canvas_disc(c, cx, cy, knob, INK_R, INK_G, INK_B, k);
 }
 
 static void draw_row(App *a, const SetBoxes *b, const WCHAR *label,
@@ -395,6 +403,15 @@ static void draw_update(App *a, double H, const SetBoxes *b, double k)
         else if (st == UPD_ST_DONE)      label = L"退出Qisland并更新";
         else                              label = L"检查更新";
 
+        {
+            int gr, gg, gb;
+            ctl_glow_tint(UPD_BTN_R, UPD_BTN_G, UPD_BTN_B, &gr, &gg, &gb);
+            ctl_glow_roundbox(c, btn->x, btn->y, btn->w, btn->h,
+                              btn->h * 0.5,
+                              CTL_GLOW_AMP * k *
+                              (st == UPD_ST_CHECKING ? 0.45 : 0.85),
+                              gr, gg, gb);
+        }
         canvas_round(c, btn->x, btn->y, btn->w, btn->h, btn->h * 0.5,
                      UPD_BTN_R, UPD_BTN_G, UPD_BTN_B,
                      k * (st == UPD_ST_CHECKING ? 0.45 : 0.85));
@@ -422,10 +439,10 @@ static void draw_update(App *a, double H, const SetBoxes *b, double k)
     canvas_reset_clip(c);
 
     if (maxS > 0.5) {
-        thumbH = qs_clamp(viewH * viewH / docH, 24.0, viewH);
+        thumbH = qs_clamp(viewH * viewH / docH, QS_DP(24.0), viewH);
         thumbY = body->y + (viewH - thumbH) * (scroll / maxS);
         canvas_round(c, body->x + body->w + H * UPD_SCROLL_GAP * 0.35,
-                     thumbY, 3.0, thumbH, 1.5,
+                     thumbY, QS_DP(3.0), thumbH, QS_DP(1.5),
                      DIM_R, DIM_G, DIM_B, k * 0.55);
     }
 }

@@ -4,6 +4,7 @@
 #include "config.h"
 #include "canvas.h"
 #include "font.h"
+#include "glow.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -250,6 +251,37 @@ void perf_force_sample(Perf *p)
     p->lastSample = qs_now();
 }
 
+void perf_spin_begin(Perf *p)
+{
+    if (p->spinning) return;
+    p->spinStart = qs_now();
+    p->spinning = 1;
+}
+
+void perf_spin_end(Perf *p)
+{
+    p->spinning = 0;
+}
+
+int perf_spin_tick(Perf *p, DWORD now, int *ended)
+{
+    if (ended) *ended = 0;
+    if (!p->spinning) return 0;
+    if ((DWORD)(now - p->spinStart) >= PERF_SPIN_TIMEOUT_MS) {
+        p->spinning = 0;
+        if (ended) *ended = 1;
+        return 0;
+    }
+    return 1;
+}
+
+/* 旋转相位按经过时间取模，整数毫秒累计不会漂移 */
+static double spin_phase(const Perf *p, DWORD now)
+{
+    DWORD d = (DWORD)(now - p->spinStart) % PERF_SPIN_PERIOD_MS;
+    return 2.0 * M_PI * (double)d / (double)PERF_SPIN_PERIOD_MS;
+}
+
 void perf_hw_summary(const Perf *p, char *out, int cap)
 {
     char a[512], b[512], c[512];
@@ -279,36 +311,37 @@ void perf_ring_rgb(int idx, double val, int *r, int *g, int *b)
 
 /* 圆环：2x2 子采样面积覆盖率，无锯齿 颜色只作为 canvas_blend_px 的源色传入，覆盖率算法完全不动： 彩色不会带来任何锯齿，边缘仍是连续灰阶。 */
 static void draw_ring(Canvas *c, double cx, double cy, double rad, double th,
-                      double val, double k, int idx)
+                      double val, double k, int idx, double spinPh)
 {
     const int ss = PERF_RING_SS;
     double outer = rad + th * 0.5, inner = rad - th * 0.5;
     double soft = 1.0;                 /* 输出像素单位的边缘过渡 */
+    double gp = QS_DP(CTL_GLOW_LOG);
     double prog = 2.0 * M_PI * qs_clamp(val / 100.0, 0.0, 1.0);
-    int full = (val >= 99.95), empty = (val <= 0.02);
+    int spin = (spinPh >= 0.0);
+    int full = !spin && (val >= 99.95), empty = !spin && (val <= 0.02);
     int x0, y0, x1, y1, x, y;
-    int br, bg, bb;
+    int br, bg, bb, gr, gg, gb;
 
     perf_ring_rgb(idx, val, &br, &bg, &bb);
+    ctl_glow_tint(br, bg, bb, &gr, &gg, &gb);
 
-    x0 = qs_iclamp((int)floor(cx - outer - 2), 0, c->W);
-    y0 = qs_iclamp((int)floor(cy - outer - 2), 0, c->H);
-    x1 = qs_iclamp((int)ceil(cx + outer + 2), 0, c->W);
-    y1 = qs_iclamp((int)ceil(cy + outer + 2), 0, c->H);
+    x0 = qs_iclamp((int)floor(cx - outer - gp - 2), 0, c->W);
+    y0 = qs_iclamp((int)floor(cy - outer - gp - 2), 0, c->H);
+    x1 = qs_iclamp((int)ceil(cx + outer + gp + 2), 0, c->W);
+    y1 = qs_iclamp((int)ceil(cy + outer + gp + 2), 0, c->H);
 
     for (y = y0; y < y1; y++) {
         for (x = x0; x < x1; x++) {
             double covBg = 0.0, covFg = 0.0;
             double shade = 1.0;
             int sy, sx;
-            /* 沿弧明暗：顶部起点偏暗，顺时针渐亮到末端，给平面色一点体积感。 用输出像素中心的角度即可，不参与覆盖率计算。 */
             {
-                double dx = (x + 0.5) - cx, dy = (y + 0.5) - cy;
-                double ang = atan2(dx, -dy);
-                if (ang < 0.0) ang += 2.0 * M_PI;
-                double span = full ? 2.0 * M_PI : (prog > 0.0 ? prog : 1.0);
-                double t = qs_clamp(ang / span, 0.0, 1.0);
-                shade = PERF_ARC_SHADE + (1.0 - PERF_ARC_SHADE) * t;
+                double a = ctl_glow_at(
+                    ctl_glow_ring_d((double)x + 0.5, (double)y + 0.5,
+                                    cx, cy, rad, th),
+                    CTL_GLOW_AMP * k);
+                if (a > 0.0) canvas_write_px(c, x, y, gr, gg, gb, a);
             }
             for (sy = 0; sy < ss; sy++) {
                 for (sx = 0; sx < ss; sx++) {
@@ -320,7 +353,17 @@ static void draw_ring(Canvas *c, double cx, double cy, double rad, double th,
                                   qs_clamp((d - inner) / soft + 0.5, 0.0, 1.0);
                     double pc, ang;
                     if (band <= 0.0) continue;
-                    if (full) pc = 1.0;
+                    if (spin) {
+                        /* 一段带渐隐尾的弧随相位绕圈，尾部明度另在 shade 里收 */
+                        double rel;
+                        ang = atan2(dx, -dy);
+                        if (ang < 0.0) ang += 2.0 * M_PI;
+                        rel = ang - spinPh;
+                        if (rel < 0.0) rel += 2.0 * M_PI;
+                        pc = qs_clamp((PERF_SPIN_ARC - rel) / PERF_ARC_SOFT + 0.5,
+                                      0.0, 1.0) *
+                             qs_clamp(rel / PERF_SPIN_HEAD + 0.5, 0.0, 1.0);
+                    } else if (full) pc = 1.0;
                     else if (empty) pc = 0.0;
                     else {
                         /* atan2(dx,-dy)：顶部=0，顺时针递增到 2π */
@@ -334,6 +377,23 @@ static void draw_ring(Canvas *c, double cx, double cy, double rad, double th,
             }
             covBg /= (double)(ss * ss);
             covFg /= (double)(ss * ss);
+            /* 沿弧明暗只按输出像素中心算，且仅前景像素需要 */
+            if (covFg > 0.0) {
+                double dx = (x + 0.5) - cx, dy = (y + 0.5) - cy;
+                double ang = atan2(dx, -dy);
+                double t;
+                if (ang < 0.0) ang += 2.0 * M_PI;
+                if (spin) {
+                    double rel = ang - spinPh;
+                    if (rel < 0.0) rel += 2.0 * M_PI;
+                    t = qs_clamp(rel / PERF_SPIN_ARC, 0.0, 1.0);
+                    shade = 1.0 - PERF_SPIN_FADE * t;
+                } else {
+                    double span = full ? 2.0 * M_PI : (prog > 0.0 ? prog : 1.0);
+                    t = qs_clamp(ang / span, 0.0, 1.0);
+                    shade = PERF_ARC_SHADE + (1.0 - PERF_ARC_SHADE) * t;
+                }
+            }
             if (covBg > 0.0)
                 canvas_blend_px(c, x, y, PERF_RING_BG_R, PERF_RING_BG_G,
                                 PERF_RING_BG_B, covBg * k);
@@ -347,13 +407,21 @@ static void draw_ring(Canvas *c, double cx, double cy, double rad, double th,
     }
 }
 
+double perf_ring_radius(double H, double u)
+{
+    /* W/H 已是设备像素，字号几档用 QS_PX 随 u 等比放大；
+       半径的 clamp 上下限也必须跟着 u 走，否则高 DPI 下环被硬顶在
+       46 物理像素，相对整张卡片越缩越小。 */
+    return qs_clamp(H * 0.245, 20.0 * u, 46.0 * u);
+}
+
 /* 整页绘制 */
 void perf_draw(Perf *p, App *a, double W, double H, double k)
 {
     Canvas *c = &a->canvas;
     FontSet *f = &a->fonts;
     double L = ((double)c->W - W) * 0.5;
-    double rad = qs_clamp(H * 0.245, 20.0, 46.0);
+    double rad = perf_ring_radius(H, a->u);
     double th  = rad * 0.20;
     double gap = W * 0.026;
     double cy  = H * 0.445;
@@ -367,6 +435,7 @@ void perf_draw(Perf *p, App *a, double W, double H, double k)
     int hwPx = qs_iclamp((int)(H * 0.112), QS_PX(12), QS_PX(22));
     static const WCHAR *labels[3] = { L"CPU", L"内存", L"磁盘" };
     double vals[3];
+    double spinPh = p->spinning ? spin_phase(p, qs_now()) : -1.0;
     WCHAR num[16];
     int i;
 
@@ -382,9 +451,11 @@ void perf_draw(Perf *p, App *a, double W, double H, double k)
         nr = (int)(r + (255 - r) * PERF_NUM_MIX + 0.5);
         ng = (int)(g + (255 - g) * PERF_NUM_MIX + 0.5);
         nb = (int)(b + (255 - b) * PERF_NUM_MIX + 0.5);
-        draw_ring(c, cx, cy, rad, th, vals[i], k, i);
+        draw_ring(c, cx, cy, rad, th, vals[i], k, i,
+                  (i == 1 && p->spinning) ? spinPh : -1.0);
         _snwprintf(num, 16, L"%d%%", (int)(vals[i] + 0.5));
-        font_draw_text(f, c, num, ringPx, cx, cy, 1, nr, ng, nb, k);
+        font_draw_text(f, c, num, ringPx, cx, cy, 1, nr, ng, nb,
+                       (i == 1 && p->spinning) ? k * PERF_SPIN_NUM_K : k);
         font_draw_label(f, c, labels[i], labelPx, cx, ly, 1,
                         DIM_R, DIM_G, DIM_B, k * 0.92);
     }

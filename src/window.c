@@ -256,6 +256,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         dlui_on_done(a, (int)wp, (void *)lp);
         return 0;
     case WM_APP_MEMOPT_DONE:
+        perf_spin_end(&a->perf);
         perf_force_sample(&a->perf);
         a->dirty = 1;
         return 0;

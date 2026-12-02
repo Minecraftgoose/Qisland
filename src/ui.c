@@ -5,6 +5,7 @@
 #include "icons.h"
 #include "canvas.h"
 #include "font.h"
+#include "glow.h"
 #include "sys.h"
 #include "anim.h"
 #include "countdown.h"
@@ -140,9 +141,9 @@ static void compute(App *a, double W, double H, Boxes *b)
     ZeroMemory(b, sizeof(*b));
     b->W = W; b->H = H; b->L = L;
 
-    /* 内存圆环：用 perf_draw 的标称尺寸与同一组比例，命中框套住整圈 */
+    /* 内存圆环：与 perf_draw 共用同一个半径函数，命中框套住整圈 */
     {
-        double rad  = qs_clamp(H0 * 0.245, 20.0, 46.0);
+        double rad  = perf_ring_radius(H0, a->u);
         double th   = rad * 0.20;
         double cy   = H0 * 0.445;
         double x0   = L0 + W0 * 0.112;
@@ -580,9 +581,15 @@ void ui_draw(App *a, double W, double H, double k)
         cb.x = b.clip.x; cb.y = b.clip.y;
         cb.w = b.clip.w; cb.h = b.clip.h;
         clip_draw(&a->clip, a, cb, k);
-        if (clip_count(&a->clip) > 0)
+        if (clip_count(&a->clip) > 0) {
+            double icx = b.clipClear.x + b.clipClear.w * 0.5;
+            double icy = b.clipClear.y + b.clipClear.h * 0.5;
+            ctl_glow_disc(&a->canvas, icx, icy, b.clipClear.h * 0.42,
+                          CTL_GLOW_AMP * k * 0.55,
+                          CTL_GLOW_CR, CTL_GLOW_CG, CTL_GLOW_CB);
             icon(a, FA_TRASH_CAN, qs_iclamp((int)(b.titlePx * 0.55), QS_PX(14), QS_PX(26)),
                  b.clipClear, DIM_R, DIM_G, DIM_B, k * 0.72);
+        }
         return;
     }
 
@@ -680,7 +687,7 @@ void ui_draw(App *a, double W, double H, double k)
             int px = b.titlePx;
             double cx = b.title.x + b.title.w * 0.5;
             double cy = b.title.y + b.title.h * 0.5;
-            while (px > 12 && font_measure(&a->fonts, t, (int)wcslen(t),
+            while (px > QS_PX(12) && font_measure(&a->fonts, t, (int)wcslen(t),
                                            px, 2) > b.title.w * 0.96)
                 px--;
             font_draw_label(&a->fonts, c, t, px, cx, cy, 1,
@@ -799,7 +806,10 @@ void ui_activate(App *a, int id, int x, int y)
         a->dirty = 1;
         break;
     case H_PERF_MEM_RING:
-        memopt_run(a->hwnd);
+        if (memopt_run(a->hwnd)) {
+            perf_spin_begin(&a->perf);
+            a->dirty = 1;
+        }
         break;
     case H_QRS_SCAN:
         qrs_start(&a->qrscan, a);

@@ -622,16 +622,16 @@ void note_draw(Note *n, App *a, NoteBox box, double k)
     /* 美化滚动指示：没有系统滚动条，连整条轨道都不画，只有极淡短滑块 */
     if (!note_overflow(n)) return;
     vis = n->visLines;
-    trackX = box.x + box.w - NOTE_PAD - 2.0;
-    trackY = ty + 2.0;
-    trackH = box.h - 2.0 * NOTE_PAD - 4.0;
-    thumbH = qs_clamp(trackH * 0.22, 16.0, 34.0);
+    trackX = box.x + box.w - NOTE_PAD - QS_DP(2.0);
+    trackY = ty + QS_DP(2.0);
+    trackH = box.h - 2.0 * NOTE_PAD - QS_DP(4.0);
+    thumbH = qs_clamp(trackH * 0.22, QS_DP(16.0), QS_DP(34.0));
     if (thumbH > trackH) thumbH = trackH;
     {
         int maxTop = n->lineCount - vis;
         double p = maxTop > 0 ? (double)n->topLine / (double)maxTop : 0.0;
         thumbY = trackY + (trackH - thumbH) * p;
     }
-    canvas_round(c, trackX - 0.5, thumbY, 3.0, thumbH, 1.5,
+    canvas_round(c, trackX - QS_DP(0.5), thumbY, QS_DP(3.0), thumbH, QS_DP(1.5),
                  NOTE_THUMB_R, NOTE_THUMB_G, NOTE_THUMB_B, k * 0.55);
 }

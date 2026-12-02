@@ -29,6 +29,10 @@ typedef struct {
     DWORD  lastSample;
     int    sampleCount;
 
+    /* 内存环加载动画状态，只由主线程读写 */
+    DWORD  spinStart;
+    int    spinning;
+
     /* 右侧展示行，每次采样重建（磁盘/内存数值会变） */
     WCHAR  hwLines[PERF_HW_LINES][PERF_STR];
 } Perf;
@@ -40,8 +44,18 @@ int  perf_tick(Perf *p, DWORD now);
 /* 测试用：立即强制采样一次 */
 void perf_force_sample(Perf *p);
 
+/* 内存环加载动画：提权进程拉起时开始，完成消息或超时后结束 */
+void perf_spin_begin(Perf *p);
+void perf_spin_end(Perf *p);
+/* 帧驱动：返回是否仍在转，超时自动收尾并置 ended */
+int  perf_spin_tick(Perf *p, DWORD now, int *ended);
+
 /* 绘制：W/H 是设备像素（已乘 DPI），k 是展开淡入系数 */
 void perf_draw(Perf *p, App *a, double W, double H, double k);
+
+/* 三个圆环的半径。绘制与内存环命中框共用，避免两处比例漂移。
+   H 为设备像素，u 为 DPI 系数；上下限同样随 u 缩放。 */
+double perf_ring_radius(double H, double u);
 
 /* 供诊断：把硬件信息拼成一行 UTF-8（调用者传缓冲区） */
 void perf_hw_summary(const Perf *p, char *out, int cap);

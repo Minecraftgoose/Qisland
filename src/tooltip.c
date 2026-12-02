@@ -106,7 +106,7 @@ void tooltip_draw(App *a, Canvas *c)
     if (!s) return;
 
     px = (int)(TIP_PX * u + 0.5);
-    if (px < 10) px = 10;
+    if (px < QS_PX(10)) px = QS_PX(10);
     /* kind=3 走全局字体，与 font_draw_label 的字体一致，宽度才量得准 */
     tw = font_measure(&a->fonts, s, (int)wcslen(s), px, 3);
     if (tw <= 0) return;
@@ -115,12 +115,13 @@ void tooltip_draw(App *a, Canvas *c)
     bh = px + 2.0 * TIP_PAD_Y * u;
 
     anchorX = (t->rc.left + t->rc.right) * 0.5;
-    bx = qs_clamp(anchorX - bw * 0.5, 4.0, (double)c->W - bw - 4.0);
+    bx = qs_clamp(anchorX - bw * 0.5, QS_DP(4.0),
+                  (double)c->W - bw - QS_DP(4.0));
     by = t->rc.bottom + TIP_GAP * u;
-    if (by + bh > (double)c->H - 4.0) {
+    if (by + bh > (double)c->H - QS_DP(4.0)) {
         by = t->rc.top - TIP_GAP * u - bh;
         above = 1;
-        if (by < 4.0) by = 4.0;
+        if (by < QS_DP(4.0)) by = QS_DP(4.0);
     }
 
     /* ui_draw 里可能留下裁剪框（便签 / 剪贴板文本区），这里放开， 否则浮出卡片的气泡会被裁掉 */

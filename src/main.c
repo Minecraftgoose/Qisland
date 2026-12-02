@@ -152,10 +152,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 
             {
                 char c[16];
-                int changed, need;
+                int changed, need, spinning, spinEnded = 0;
+                int onPerf = a->visible &&
+                             cards_draw(a->ui.view) == DRAW_PERF;
                 qs_clock_a(c, sizeof(c));
+                spinning = perf_spin_tick(&a->perf, now, &spinEnded);
+                if (spinEnded) {
+                    perf_force_sample(&a->perf);
+                    a->dirty = 1;
+                }
+                if (spinning && onPerf) a->dirty = 1;
                 active = anim_active(&a->anim, a->ui.view) || swAnim ||
-                         audio_active() || dlui_editing(a);
+                         audio_active() || dlui_editing(a) ||
+                         (spinning && onPerf);
                 changed = (strcmp(c, a->lastClock) != 0);
                 need = active || a->dirty || changed;
                 if (a->dirty) a->dirty = 0;

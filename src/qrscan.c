@@ -3,6 +3,7 @@
 #include "app.h"
 #include "canvas.h"
 #include "font.h"
+#include "glow.h"
 #include "icons.h"
 #include "clip.h"
 #include "notify.h"
@@ -458,6 +459,14 @@ void qrs_draw(QrScan *q, App *a, const QrsBoxes *b, double k)
                     b->title.x, b->title.y + b->title.h * 0.5, 0,
                     INK_R, INK_G, INK_B, k);
 
+    {
+        int gr, gg, gb;
+        ctl_glow_tint(UPD_BTN_R, UPD_BTN_G, UPD_BTN_B, &gr, &gg, &gb);
+        ctl_glow_roundbox(c, b->btn.x, b->btn.y, b->btn.w, b->btn.h,
+                          b->btn.h * 0.5,
+                          CTL_GLOW_AMP * k * (q->busy ? 0.45 : 0.85),
+                          gr, gg, gb);
+    }
     canvas_round(c, b->btn.x, b->btn.y, b->btn.w, b->btn.h,
                  b->btn.h * 0.5, UPD_BTN_R, UPD_BTN_G, UPD_BTN_B,
                  k * (q->busy ? 0.45 : 0.85));

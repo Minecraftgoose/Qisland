@@ -134,14 +134,14 @@ static void draw_yiji(FontSet *f, Canvas *c, const WCHAR *tag,
     len = (int)wcslen(buf);
     if (len <= 0) return;
 
-    for (px = basePx; px > 11; px--) {
+    for (px = basePx; px > QS_PX(11); px--) {
         tagW = (double)font_measure(f, tag, 1, px, 2);
-        gap = 8.0; 
+        gap = DATE_GREG_GAP;
         w = font_measure(f, buf, len, px, 2);
         if (tagW + gap + (double)w <= maxW) break;
     }
     tagW = (double)font_measure(f, tag, 1, px, 2);
-    gap = 8.0;
+    gap = DATE_GREG_GAP;
 
     while (len > 1) {
         w = font_measure(f, buf, len, px, 2);
@@ -180,7 +180,7 @@ void date_draw(FontSet *f, Canvas *c, double W, double H, double k)
     clockPx    = qs_iclamp((int)(H * DATE_CLOCK_PX     + 0.5), QS_PX(22), QS_PX(52));
     gregPx     = qs_iclamp((int)(H * DATE_GREG_PX      + 0.5), QS_PX(12), QS_PX(26));
     smallPx    = qs_iclamp((int)(H * DATE_SMALL_PX     + 0.5), QS_PX(11), QS_PX(20));
-    weekPx     = smallPx - 3; if (weekPx < 10) weekPx = 10;
+    weekPx     = smallPx - QS_PX(3); if (weekPx < QS_PX(10)) weekPx = QS_PX(10);
     lunarPx    = qs_iclamp((int)(H * DATE_LUNAR_PX      + 0.5), QS_PX(12), QS_PX(24));
     lunarBigPx = qs_iclamp((int)(H * DATE_LUNAR_BIG_PX  + 0.5), QS_PX(14), QS_PX(28));
     termPx     = qs_iclamp((int)(H * DATE_TERM_PX       + 0.5), QS_PX(13), QS_PX(26));

@@ -272,11 +272,11 @@ void about_draw(App *a, double W, double H, double L,
     canvas_reset_clip(c);
 
     if (maxS > 0.5) {
-        thumbH = qs_clamp(viewH * viewH / docH, 24.0, viewH);
+        thumbH = qs_clamp(viewH * viewH / docH, QS_DP(24.0), viewH);
         thumbY = body->y + (viewH - thumbH) *
                  (a->settings.aboutScroll / maxS);
         canvas_round(c, body->x + body->w + H * ABOUT_SCROLL_GAP * 0.35,
-                     thumbY, 3.0, thumbH, 1.5,
+                     thumbY, QS_DP(3.0), thumbH, QS_DP(1.5),
                      DIM_R, DIM_G, DIM_B, k * 0.55);
     }
 }

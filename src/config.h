@@ -100,7 +100,7 @@
 #define DATE_LEFT_X     0.082
 #define DATE_SEP_X      0.536
 #define DATE_RIGHT_X    0.580
-#define DATE_GREG_GAP   8.0         /* 公历与「星期·第N周」之间的间距(px) */
+#define DATE_GREG_GAP   QS_DP(8.0)  /* 公历与「星期·第N周」之间的间距，逻辑像素 */
 
 #define DATE_CLOCK_PX   0.262       /* 大时钟 ≈ 34px @ 小岛 */
 #define DATE_GREG_PX    0.135       /* 公历 ≈ 17px */
@@ -154,12 +154,20 @@
 #define PERF_ARC_SHADE  0.78
 #define PERF_NUM_MIX    0.38
 
+/* 内存环加载动画：点击优化内存时旋转，整理完成消息到达后恢复 */
+#define PERF_SPIN_PERIOD_MS 1150
+#define PERF_SPIN_TIMEOUT_MS 45000
+#define PERF_SPIN_ARC    1.7593        /* 旋转段弧长，约 0.28 圈 */
+#define PERF_SPIN_HEAD   0.12          /* 弧首渐入宽度 */
+#define PERF_SPIN_FADE   0.45          /* 弧尾明度衰减 */
+#define PERF_SPIN_NUM_K  0.38          /* 旋转时环心百分比淡显系数 */
+
 /* 便签 */
 #define NOTE_MAX        2048
 #define NOTE_MAX_LINES  192
 #define NOTE_FILE       L"Qisland\\note.txt"   /* 相对 %APPDATA% */
-#define NOTE_PAD        7.0
-#define NOTE_SCROLL_W   5.0
+#define NOTE_PAD        QS_DP(7.0)  /* 便签内边距，逻辑像素 */
+#define NOTE_SCROLL_W   QS_DP(5.0)  /* 滚动指示留白，逻辑像素 */
 #define NOTE_FONT_RATIO 0.252
 #define NOTE_FONT_MIN   QS_PX(22)
 #define NOTE_FONT_MAX   QS_PX(30)
@@ -426,6 +434,16 @@
 #define UPD_BTN_R           86
 #define UPD_BTN_G           186
 #define UPD_BTN_B           244
+
+/* 控件柔光：圆环、按钮、开关共用，与启动光晕同一套距离场 */
+#define CTL_GLOW_LOG    9.0         /* 外扩半径，逻辑像素 */
+#define CTL_GLOW_IN     2.0         /* 内缘微光宽度，逻辑像素 */
+#define CTL_GLOW_AMP    0.28        /* 常驻强度 */
+#define CTL_GLOW_INK    0.32        /* 内缘系数，与启动光晕一致 */
+#define CTL_GLOW_MIX    0.55        /* 光色中控件色占比，其余为冷白 */
+#define CTL_GLOW_CR     170
+#define CTL_GLOW_CG     210
+#define CTL_GLOW_CB     255
 
 /* 扫码蓝圆外缘白光，按距离场向外柔化 */
 #define QRMARK_GLOW_LOG   16.0        /* 白光外扩半径，逻辑像素 */

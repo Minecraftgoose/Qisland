@@ -125,19 +125,21 @@ static void do_work(void)
     if (main) PostMessageW(main, WM_APP_MEMOPT_DONE, 0, 0);
 }
 
-void memopt_run(HWND hwnd)
+/* 返回 1 表示提权进程已拉起，调用方据此开始内存环加载动画 */
+int memopt_run(HWND hwnd)
 {
     static DWORD last = 0;
     WCHAR exe[MAX_PATH];
     HINSTANCE ret;
     DWORD now = qs_now(), n;
 
-    if (last && (DWORD)(now - last) < MEMOPT_THROTTLE_MS) return;
+    if (last && (DWORD)(now - last) < MEMOPT_THROTTLE_MS) return 0;
     n = GetModuleFileNameW(NULL, exe, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return;
+    if (n == 0 || n >= MAX_PATH) return 0;
     exe[n] = 0;
     ret = ShellExecuteW(hwnd, L"runas", exe, MEMOPT_ARG, NULL, SW_HIDE);
     last = ((INT_PTR)ret <= 32) ? 0 : now;
+    return last != 0;
 }
 
 int memopt_worker(void)

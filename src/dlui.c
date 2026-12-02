@@ -6,6 +6,7 @@
 #include "cards.h"
 #include "canvas.h"
 #include "font.h"
+#include "glow.h"
 #include "icons.h"
 #include "notify.h"
 #include "dl_engine.h"
@@ -834,6 +835,10 @@ void dlui_draw(DlUi *d, App *a, const DlBoxes *b, double k)
     draw_edit(d, a, b, &b->urlEdit, d->url, d->urlLen, d->focus == 1, k);
     draw_edit(d, a, b, &b->pathEdit, d->path, d->pathLen, d->focus == 2, k);
 
+    ctl_glow_roundbox(c, b->pick.x, b->pick.y, b->pick.w, b->pick.h,
+                      b->pick.h * 0.18,
+                      CTL_GLOW_AMP * k * 0.55 * (d->hoverPick ? 1.0 : 0.7),
+                      CTL_GLOW_CR, CTL_GLOW_CG, CTL_GLOW_CB);
     canvas_round(c, b->pick.x, b->pick.y, b->pick.w, b->pick.h,
                  b->pick.h * 0.18, HOVER_BG_R, HOVER_BG_G, HOVER_BG_B,
                  k * (d->hoverPick ? 0.95 : 0.60));
@@ -850,6 +855,14 @@ void dlui_draw(DlUi *d, App *a, const DlBoxes *b, double k)
         for (i = 0; i < n; i++)
             if (v[i].state == DL_ST_RUN) permille = v[i].permille;
 
+    {
+        int gr, gg, gb;
+        ctl_glow_tint(UPD_BTN_R, UPD_BTN_G, UPD_BTN_B, &gr, &gg, &gb);
+        ctl_glow_roundbox(c, b->start.x, b->start.y, b->start.w, b->start.h,
+                          b->start.h * 0.5,
+                          CTL_GLOW_AMP * k * (d->busy ? 0.60 : 0.85),
+                          gr, gg, gb);
+    }
     canvas_round(c, b->start.x, b->start.y, b->start.w, b->start.h,
                  b->start.h * 0.5, UPD_BTN_R, UPD_BTN_G, UPD_BTN_B,
                  k * (d->busy ? 0.60 : 0.85));

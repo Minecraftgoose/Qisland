@@ -44,5 +44,7 @@ void   qs_clock_a(char *out, size_t cap);
 /* 字号上下限按逻辑像素给出，输出设备像素 */
 extern double g_ui_u;
 #define QS_PX(v)  ((int)((double)(v) * g_ui_u + 0.5))
+/* 几何尺寸按逻辑像素给出，输出设备像素 */
+#define QS_DP(v)  ((double)(v) * g_ui_u)
 
 #endif /* QISLAND_COMMON_H */

@@ -41,6 +41,7 @@ typedef struct {
 void alarm_init(Alarm *a);
 void alarm_shutdown(Alarm *a);
 void alarm_tick(Alarm *a, App *app, DWORD now);
+void alarm_snooze(Alarm *a, App *app, int ringtone);  /* 当前时刻 +5 分钟的一次性闹钟 */
 void alarm_draw(Alarm *a, App *app, const AlarmBoxes *b, double k);
 void alarm_click(Alarm *a, App *app, const AlarmBoxes *b, int x, int y);
 void alarm_scroll(Alarm *a, const AlarmBoxes *b, int rows);

@@ -6,14 +6,14 @@
 #include "font.h"
 #include "glow.h"
 #include "notify.h"
+#include "ringplay.h"
 #include "icons.h"
-#include <mmsystem.h>      /* PlaySoundW； WIN32_LEAN_AND_MEAN 下需显式包含 */
 
 typedef struct { const WCHAR *file; const WCHAR *name; } RingDef;
 
 /* 后续音频在此追加，索引即为 INI 里的 ringtone 值 */
 static const RingDef rings[] = {
-    { NOTIFY_SOUND_FILE, L"默认" }
+    { ALARM_SOUND_FILE, L"A1" }
 };
 
 #define RING_COUNT ((int)(sizeof(rings) / sizeof(rings[0])))
@@ -148,23 +148,10 @@ static void save(const Alarm *a)
     }
 }
 
-static void ring_play(int idx)
+static void ring_play(int idx, DWORD ms)
 {
-    WCHAR path[1024], exe[1024];
-    WCHAR *slash;
-    DWORD n;
-
     if (idx < 0 || idx >= RING_COUNT) return;
-    n = GetModuleFileNameW(NULL, exe, 1024);
-    if (n == 0 || n >= 1024) return;
-    exe[n] = 0;
-    slash = wcsrchr(exe, L'\\');
-    if (!slash) return;
-    slash[1] = 0;
-    _snwprintf(path, 1024, L"%sassets\\%s", exe, rings[idx].file);
-    path[1023] = 0;
-    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return;
-    PlaySoundW(path, NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    ringplay_start(rings[idx].file, ms);
 }
 
 void alarm_init(Alarm *a)
@@ -291,7 +278,7 @@ void alarm_click(Alarm *a, App *app, const AlarmBoxes *b, int x, int y)
         }
         if (dx >= b->preview.x && dx < b->preview.x + b->preview.w &&
             dy >= b->preview.y && dy < b->preview.y + b->preview.h) {
-            ring_play(a->editRing);
+            ring_play(a->editRing, ALARM_PREVIEW_MS);
             return;
         }
         if (dx >= b->done.x && dx < b->done.x + b->done.w &&
@@ -368,8 +355,39 @@ void alarm_tick(Alarm *a, App *app, DWORD now)
     else
         _snwprintf(detail, 64, L"%d 个闹钟同时到点", fired);
     detail[63] = 0;
-    notify_show_fa(&app->notify, app, FA_BELL, L"Qisland", detail, NOTIFY_MS);
-    if (firstRing > 0) ring_play(firstRing);
+    notify_show_alarm(&app->notify, app, detail, firstRing, ALARM_RING_MS);
+    ring_play(firstRing, ALARM_RING_MS);
+}
+
+void alarm_snooze(Alarm *a, App *app, int ringtone)
+{
+    SYSTEMTIME st;
+    AlarmItem *it;
+    int mins;
+
+    (void)app;
+    GetLocalTime(&st);
+    mins = (int)st.wHour * 60 + (int)st.wMinute + ALARM_SNOOZE_MIN;
+    mins %= 1440;
+
+    if (a->count >= ALARM_MAX) {
+        /* 满了就复用最后一条一次性项，不让稍后提醒被静默丢掉 */
+        int i, last = a->count - 1;
+        for (i = a->count - 1; i >= 0; i--) {
+            if (!a->items[i].weekMask) { last = i; break; }
+        }
+        it = &a->items[last];
+    } else {
+        it = &a->items[a->count];
+        a->count++;
+    }
+    it->hour = mins / 60;
+    it->minute = mins % 60;
+    it->enabled = 1;
+    it->weekMask = 0;               /* 一次性，响完自动关闭 */
+    it->ringtone = ringtone;
+    it->firedDate = 0;
+    save(a);
 }
 
 static void draw_button(Canvas *c, double x, double y, double w, double h,
@@ -432,9 +450,9 @@ static void draw_list(Alarm *a, App *app, const AlarmBoxes *b, double k)
                     b->title.y + b->title.h * 0.5, 0,
                     INK_R, INK_G, INK_B, k);
 
-    /* 右侧竖条：四个字自上而下均分，圆角随宽度 */
+    /* 右侧竖条改胶囊：两端半圆，圆角取宽度一半，四个字自上而下均分 */
     draw_button(c, b->add.x, b->add.y, b->add.w, b->add.h,
-                b->add.w * 0.30, k, a->count >= ALARM_MAX ? 0.45 : 0.85);
+                b->add.w * 0.5, k, a->count >= ALARM_MAX ? 0.45 : 0.85);
     for (r = 0; r < 4; r++) {
         ch[0] = addTxt[r]; ch[1] = 0;
         font_draw_label(f, c, ch, addPx,

@@ -8,8 +8,8 @@
 !define MUI_UNICON  "..\src\qisland.ico"
 
 !define APPNAME      "Qisland"
-!define APPVERSION   "0.3.7.8"
-!define APPVERSION4  "0.3.7.8"
+!define APPVERSION   "0.3.7.9"
+!define APPVERSION4  "0.3.7.9"
 !define UNINSTKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\Qisland"
 !define RUNKEY       "Software\Microsoft\Windows\CurrentVersion\Run"
 !define WNDCLASS     "QislandLayeredClass"
@@ -185,6 +185,7 @@ legacy_done:
   SetOutPath "$INSTDIR\assets"
   File "${SRCDIR}\assets\fa-solid-900.ttf"
   File "${SRCDIR}\assets\notice.wav"
+  File "${SRCDIR}\assets\a1.mp3"
   ; 把升级前备份的 OPPO 字体放回；全新安装 / 没备份过则跳过，
   ; 由程序首次启动自行下载。卸载时仍照常清理，不影响卸载语义。
   StrCmp $FontKeep "" font_restore_done

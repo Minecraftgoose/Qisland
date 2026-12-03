@@ -225,7 +225,25 @@
 #define NOTIFY_MS       5000
 #define NOTIFY_VIEW_TAG  -1
 
-#define NOTIFY_SOUND_FILE   L"notice.wav"
+#define NOTIFY_SOUND_FILE   L"notice.wav"   /* 普通通知音效； 也作 MP3 解码缺失时的兜底循环音 */
+
+/* 闹钟铃声：总响铃时长、试听时长、稍后提醒分钟数 */
+#define ALARM_SOUND_FILE    L"a1.mp3"
+#define ALARM_RING_MS       60000
+#define ALARM_PREVIEW_MS    5000
+#define ALARM_SNOOZE_MIN    5
+
+/* 闹钟通知闹表图标：快速轻微左右摆动，一个周期 140ms，最大摆角 0.11 弧度 */
+#define NOTIFY_SHAKE_MS     140.0
+#define NOTIFY_SHAKE_RAD    0.11
+
+/* 闹钟通知右侧按钮：比例 + 按钮高，✕ 圆钮宽由高度派生，绘制与命中同源 */
+#define NOTIFY_BTN_Y        0.300
+#define NOTIFY_BTN_H        0.420
+#define NOTIFY_SNOOZE_X     0.575
+#define NOTIFY_SNOOZE_W     0.235
+#define NOTIFY_STOP_X       0.830
+#define NOTIFY_ALARM_TEXT_W 0.325
 
 #define DPI_BASE            96            /* 100% = 96 DPI */
 #define DPI_SCALE_MIN       1.0

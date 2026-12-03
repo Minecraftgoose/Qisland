@@ -6,7 +6,22 @@
 #include "icons.h"
 #include "anim.h"
 #include "ui.h"
+#include "glow.h"
+#include "ringplay.h"
 #include <mmsystem.h>      /* PlaySoundW； common.h 定义了 WIN32_LEAN_AND_MEAN， windows.h 不会自动带进 mmsystem.h，必须显式包含 */
+
+void notify_alarm_boxes(double W, double H, double L, NBox *snooze, NBox *stop)
+{
+    double d = H * NOTIFY_BTN_H;   /* 按钮高 = 圆钮直径 */
+    snooze->x = L + W * NOTIFY_SNOOZE_X;
+    snooze->y = H * NOTIFY_BTN_Y;
+    snooze->w = W * NOTIFY_SNOOZE_W;
+    snooze->h = d;
+    stop->x = L + W * NOTIFY_STOP_X;
+    stop->y = H * NOTIFY_BTN_Y;
+    stop->w = d;
+    stop->h = d;
+}
 
 void notify_init(Notify *n)
 {
@@ -14,6 +29,7 @@ void notify_init(Notify *n)
 }
 
 int notify_active(const Notify *n) { return n && n->active; }
+int notify_shaking(const Notify *n) { return n && n->active && n->alarmMode; }
 
 static void notify_sound_play(void)
 {
@@ -50,6 +66,7 @@ HICON notify_icon_from_file(const WCHAR *path)
 static void notify_begin(Notify *n, App *a, DWORD ms)
 {
     if (!a->anim.introDone) return;
+    ringplay_stop();                 /* 新通知顶掉正在响的闹钟时立即收尾 */
     if (n->active) n->replaced++;
     n->savedView = a->ui.view;
     n->savedMode = a->ui.mode;
@@ -79,14 +96,16 @@ static void notify_begin(Notify *n, App *a, DWORD ms)
         ui_layout(a, w * a->u, h * a->u);   /* 立刻刷新命中区，不留一帧空窗 */
     }
 
-    /* 新通知顶掉旧通知时也会重新播一声； 失败完全静默 */
-    notify_sound_play();
+    /* 普通通知播一声音效，闹钟通知由 ringplay 单独接管，不叠播普通音效 */
+    if (!n->alarmMode) notify_sound_play();
 }
 
 void notify_show_fa(Notify *n, App *a, unsigned faIcon,
                     const WCHAR *appName, const WCHAR *detail, DWORD ms)
 {
     if (!n || !a) return;
+    n->alarmMode = 0;
+    n->snoozeRing = 0;
     n->faIcon = faIcon;
     n->hIcon = NULL;
     if (appName) {
@@ -104,6 +123,8 @@ void notify_show_icon(Notify *n, App *a, HICON hIcon,
                       const WCHAR *appName, const WCHAR *detail, DWORD ms)
 {
     if (!n || !a) return;
+    n->alarmMode = 0;
+    n->snoozeRing = 0;
     if (hIcon) {
         n->faIcon = 0;
         n->hIcon = hIcon;
@@ -122,9 +143,27 @@ void notify_show_icon(Notify *n, App *a, HICON hIcon,
     notify_begin(n, a, ms);
 }
 
+void notify_show_alarm(Notify *n, App *a, const WCHAR *detail,
+                       int ringtone, DWORD ms)
+{
+    if (!n || !a) return;
+    n->alarmMode = 1;
+    n->snoozeRing = ringtone;
+    n->faIcon = FA_STOPWATCH;
+    n->hIcon = NULL;
+    wcsncpy(n->appName, L"Qisland", NOTIFY_APP_MAX - 1);
+    n->appName[NOTIFY_APP_MAX - 1] = 0;
+    if (detail) {
+        wcsncpy(n->detail, detail, NOTIFY_DETAIL_MAX - 1);
+        n->detail[NOTIFY_DETAIL_MAX - 1] = 0;
+    } else n->detail[0] = 0;
+    notify_begin(n, a, ms);
+}
+
 void notify_dismiss(Notify *n, App *a)
 {
     if (!n || !n->active) return;
+    ringplay_stop();                 /* 任何关闭动作都同时收掉铃声 */
     n->active = 0;
     n->dismissed++;
     
@@ -230,18 +269,26 @@ void notify_draw(Notify *n, App *a, double W, double H, double k)
     /* 图标直接落在卡片底色上：不画任何圆形容器 / 灰白圆底。 用户明确要求「图标底下不要加那个灰白的圆」。 */
     if (n->faIcon && font_fa_ok(f)) {
         int fpx = qs_iclamp((int)(iconH * 0.86), QS_PX(18), QS_PX(64));
-        font_draw_icon(f, c, n->faIcon, fpx,
-                       iconX + iconW * 0.5, iconY + iconH * 0.5, 1,
-                       INK_R, INK_G, INK_B, k);
+        double icx = iconX + iconW * 0.5, icy = iconY + iconH * 0.5;
+        if (n->alarmMode) {
+            double t = (double)(qs_now() - n->started);
+            double ang = NOTIFY_SHAKE_RAD *
+                         sin(t * 6.283185307179586 / NOTIFY_SHAKE_MS);
+            font_draw_icon_rot(f, c, n->faIcon, fpx, icx, icy, ang,
+                               INK_R, INK_G, INK_B, k);
+        } else {
+            font_draw_icon(f, c, n->faIcon, fpx, icx, icy, 1,
+                           INK_R, INK_G, INK_B, k);
+        }
     } else if (n->hIcon) {
         draw_hicon(c, n->hIcon, iconX, iconY, iconW, iconH, k);
     } else {
         /* 两者都没有：左侧留空，不画圆点占位（通知区不出现任何圆形底） */
     }
 
-    /* 右侧文本区：程序名（大）/ 详细信息（小灰）。 右端 = TEXT_X + TEXT_W = 0.905W，正好避开右上角 xmark。 */
+    /* 右侧文本区：程序名（大）/ 详细信息（小灰）。 闹钟通知收窄给右侧两个按钮让位。 */
     tx = L + W * NOTIFY_TEXT_X;
-    tw = W * NOTIFY_TEXT_W;
+    tw = W * (n->alarmMode ? NOTIFY_ALARM_TEXT_W : NOTIFY_TEXT_W);
     pxName = qs_iclamp((int)(H * 0.175), QS_PX(16), QS_PX(28));
     pxDetail = qs_iclamp((int)(H * 0.125), QS_PX(12), QS_PX(20));
     cy1 = H * 0.38;
@@ -279,12 +326,42 @@ void notify_draw(Notify *n, App *a, double W, double H, double k)
                         DIM_R, DIM_G, DIM_B, k * 0.95);
     }
 
-    /* 右上角关闭：仅图标，无文字； 点它 dismiss */
-    {
+    /* 普通通知右上角关闭：仅图标，无文字； 点它 dismiss */
+    if (!n->alarmMode) {
         double cx = L + W * 0.945, cy = H * 0.22;
         int cpx = qs_iclamp((int)(H * 0.10), QS_PX(12), QS_PX(20));
         font_draw_icon(f, c, FA_XMARK, cpx, cx, cy, 1,
                        DIM_R, DIM_G, DIM_B, k * 0.75);
+        return;
+    }
+
+    /* 闹钟通知：右侧「5分钟后提醒」与「✕」，几何与命中表同源 */
+    {
+        NBox sn, st;
+        int gr, gg, gb, btnPx, xPx;
+        double radSn, radSt;
+        notify_alarm_boxes(W, H, L, &sn, &st);
+        radSn = sn.h * 0.5;         /* 胶囊：两端半圆 */
+        radSt = st.w * 0.5;         /* 正圆：宽高相等 */
+        ctl_glow_tint(UPD_BTN_R, UPD_BTN_G, UPD_BTN_B, &gr, &gg, &gb);
+
+        ctl_glow_roundbox(c, sn.x, sn.y, sn.w, sn.h, radSn,
+                          CTL_GLOW_AMP * k * 0.85, gr, gg, gb);
+        canvas_round(c, sn.x, sn.y, sn.w, sn.h, radSn,
+                     UPD_BTN_R, UPD_BTN_G, UPD_BTN_B, k * 0.85);
+        btnPx = qs_iclamp((int)(sn.h * 0.30), QS_PX(12), QS_PX(18));
+        font_draw_label(f, c, L"5分钟后提醒", btnPx,
+                        sn.x + sn.w * 0.5, sn.y + sn.h * 0.5, 1,
+                        INK_R, INK_G, INK_B, k);
+
+        ctl_glow_roundbox(c, st.x, st.y, st.w, st.h, radSt,
+                          CTL_GLOW_AMP * k * 0.70, gr, gg, gb);
+        canvas_round(c, st.x, st.y, st.w, st.h, radSt,
+                     DIM_R / 2, DIM_G / 2, DIM_B / 2, k * 0.70);
+        xPx = qs_iclamp((int)(st.h * 0.42), QS_PX(14), QS_PX(22));
+        font_draw_icon(f, c, FA_XMARK, xPx,
+                       st.x + st.w * 0.5, st.y + st.h * 0.5, 1,
+                       INK_R, INK_G, INK_B, k * 0.90);
     }
 }
 

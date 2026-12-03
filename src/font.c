@@ -299,6 +299,56 @@ void font_draw_icon(FontSet *f, Canvas *c, unsigned int cp, int px,
                      align, cr, cg, cb, k);
 }
 
+/* 旋转覆盖率采样：源图以像素中心取双线性，越界为 0 */
+static double cov_rot(const GlyphMask *m, double sx, double sy)
+{
+    double u = sx - 0.5, v = sy - 0.5;
+    int x0 = (int)floor(u), y0 = (int)floor(v);
+    double fx = u - x0, fy = v - y0, a, b, c, d;
+    if (x0 < -1 || y0 < -1 || x0 > m->w || y0 > m->h) return 0.0;
+#define CV(xx, yy) (((xx) >= 0 && (xx) < m->w && (yy) >= 0 && (yy) < m->h) \
+                    ? (double)m->cov[(size_t)(yy) * m->w + (xx)] : 0.0)
+    a = CV(x0, y0); b = CV(x0 + 1, y0);
+    c = CV(x0, y0 + 1); d = CV(x0 + 1, y0 + 1);
+#undef CV
+    return (a * (1.0 - fx) + b * fx) * (1.0 - fy) +
+           (c * (1.0 - fx) + d * fx) * fy;
+}
+
+/* 绕 (cx,cy) 旋转 rad 弧度绘制单码点 FA 图标，摆动动画用 */
+void font_draw_icon_rot(FontSet *f, Canvas *c, unsigned int cp, int px,
+                        double cx, double cy, double rad,
+                        int cr, int cg, int cb, double k)
+{
+    WCHAR ch[2];
+    GlyphMask *m;
+    double cs, sn, hw, hh, ex, ey, dx, dy, cov;
+    int x0, y0, x1, y1, xx, yy;
+
+    if (k <= 0.002 || !f->faOK) return;
+    ch[0] = (WCHAR)cp; ch[1] = 0;
+    m = rasterize(f, ch, 1, px, 1, f->face, cp);
+    if (!m || m->w < 1 || m->h < 1) return;
+
+    cs = cos(rad); sn = sin(rad);
+    hw = (double)m->w * 0.5; hh = (double)m->h * 0.5;
+    ex = fabs(cs) * hw + fabs(sn) * hh;
+    ey = fabs(sn) * hw + fabs(cs) * hh;
+    x0 = (int)(cx - ex - 1.0); x1 = (int)(cx + ex + 2.0);
+    y0 = (int)(cy - ey - 1.0); y1 = (int)(cy + ey + 2.0);
+
+    for (yy = y0; yy <= y1; yy++) {
+        for (xx = x0; xx <= x1; xx++) {
+            dx = (double)xx + 0.5 - cx;
+            dy = (double)yy + 0.5 - cy;
+            cov = cov_rot(m, cs * dx + sn * dy + hw,
+                          -sn * dx + cs * dy + hh);
+            if (cov > 0.002)
+                canvas_blend_px(c, xx, yy, cr, cg, cb, cov * k);
+        }
+    }
+}
+
 static void draw_text_face(FontSet *f, Canvas *c, const WCHAR *s, int px,
                            int kind, const WCHAR *face,
                            double x, double y, int align,

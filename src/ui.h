@@ -27,7 +27,9 @@ enum {
     H_CLIP,           /* 剪贴板历史列表：点击某条写回剪贴板 / 滚轮滚列表 */
     H_CLIP_CLEAR,     /* 右上角 trash-can：清空历史（不动系统剪贴板） */
     H_NOTIFY,         /* 通知卡片本体：点一下关闭 */
-    H_NOTIFY_CLOSE,   /* 通知右上角 xmark：关闭 */
+    H_NOTIFY_CLOSE,   /* 普通通知右上角 xmark：关闭 */
+    H_NOTIFY_SNOOZE,  /* 闹钟通知：5分钟后提醒 */
+    H_NOTIFY_STOP,    /* 闹钟通知：✕ 关通知并停铃 */
     H_HDOTS,          /* 底部横向圆点：滚轮组内横切 / 点击圆点跳卡 */
     H_SET_TAB_GEN,    /* 设置页左栏「通用」 */
     H_SET_TAB_UPDATE, /* 设置页左栏「更新」 */

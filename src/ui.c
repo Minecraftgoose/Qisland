@@ -40,7 +40,8 @@ typedef struct {
     DlBoxes dl;                            /* 下载器中岛：绘制与命中同源 */
     AlarmBoxes alarm;                      /* 闹钟中岛：绘制与命中同源 */
     double dotsPitch;                     /* 横点间距（= 竖点间距，带密集上限） */
-    DBox notify, notifyClose;             /* 即时通知卡片本体 / 右上角关闭 */
+    DBox notify, notifyClose;             /* 即时通知卡片本体 / 普通通知右上角关闭 */
+    DBox notifySnooze, notifyStop;        /* 闹钟通知右侧两个按钮 */
     SetBoxes set;                         /* 设置页：绘制与命中同源的稳定几何 */
     int iconPx, numPx, titlePx;
 } Boxes;
@@ -259,6 +260,13 @@ static void compute(App *a, double W, double H, Boxes *b)
     /* 通知卡片同样用稳定尺寸：绘制(notify_draw)与命中区必须同源， 否则展开过冲期间关闭热区会和图标错位。 */
     b->notify      = (DBox){ L0 + 0.01 * W0, H0 * 0.06, 0.98 * W0, H0 * 0.88 };
     b->notifyClose = (DBox){ L0 + 0.905 * W0, H0 * 0.08, 0.080 * W0, H0 * 0.28 };
+    /* 闹钟通知按钮：与 notify_draw 调同一个几何函数，命中不漂移 */
+    {
+        NBox sn, st;
+        notify_alarm_boxes(W0, H0, L0, &sn, &st);
+        b->notifySnooze = (DBox){ sn.x, sn.y, sn.w, sn.h };
+        b->notifyStop   = (DBox){ st.x, st.y, st.w, st.h };
+    }
 
     /* 设置页：与 date/clip/note 一样用目标态标称尺寸，动画期间不重排。 */
     settings_boxes(W0, H0, L0, &b->set);
@@ -475,7 +483,12 @@ void ui_layout(App *a, double W, double H)
 
     /* 即时通知：不注册任何导航热区（竖条 / 横点 / 卡片控件全部不响应）， 只有「点卡片关闭」与「右上角 xmark 关闭」。 通知不占竖点/横点。 */
     if (notify_active(&a->notify)) {
-        add_hit(u, H_NOTIFY_CLOSE, b.notifyClose);   /* 先注册，优先命中 */
+        if (a->notify.alarmMode) {
+            add_hit(u, H_NOTIFY_SNOOZE, b.notifySnooze);   /* 子按钮先注册，优先命中 */
+            add_hit(u, H_NOTIFY_STOP, b.notifyStop);
+        } else {
+            add_hit(u, H_NOTIFY_CLOSE, b.notifyClose);
+        }
         add_hit(u, H_NOTIFY, b.notify);
         return;
     }
@@ -842,6 +855,11 @@ void ui_activate(App *a, int id, int x, int y)
     case H_CLIP_CLEAR:
         clip_clear(&a->clip, a);             /* 只清历史，不动系统剪贴板 */
         break;
+    case H_NOTIFY_SNOOZE:
+        alarm_snooze(&a->alarm, a, a->notify.snoozeRing);
+        notify_dismiss(&a->notify, a);       /* dismiss 内部收掉当前铃声 */
+        break;
+    case H_NOTIFY_STOP:
     case H_NOTIFY:
     case H_NOTIFY_CLOSE:
         notify_dismiss(&a->notify, a);       /* 点一下即关闭，回到原视图 */

@@ -45,6 +45,10 @@ void font_shutdown(FontSet *f);
 void font_draw_icon(FontSet *f, Canvas *c, unsigned int cp, int px,
                     double x, double y, int align,
                     int cr, int cg, int cb, double k);
+/* 绕 (cx,cy) 旋转 rad 弧度绘制单码点 FA 图标 */
+void font_draw_icon_rot(FontSet *f, Canvas *c, unsigned int cp, int px,
+                        double cx, double cy, double rad,
+                        int cr, int cg, int cb, double k);
 /* 普通文字：HH MM SS 读数与胶囊时钟 */
 void font_draw_text(FontSet *f, Canvas *c, const WCHAR *s, int px,
                     double x, double y, int align,

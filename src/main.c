@@ -24,6 +24,7 @@
 #include "dl_engine.h"
 #include "dlui.h"
 #include "alarm.h"
+#include "ringplay.h"
 
 DWORD qs_now(void) { return GetTickCount(); }
 double qs_clamp(double v, double a, double b) { return v < a ? a : (v > b ? b : v); }
@@ -129,6 +130,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
             if (!a->qrscan.capturing) ui_poll(a);
             clip_poll(&a->clip, a);
             alarm_tick(&a->alarm, a, now);
+            ringplay_tick();                 /* 音频播完即重播，满 60 秒收尾 */
             notify_tick(&a->notify, a, now);
             if (sys_poll(&a->sys, a->hwnd)) a->dirty = 1;
 
@@ -167,7 +169,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
                 if (spinning && onPerf) a->dirty = 1;
                 active = anim_active(&a->anim, a->ui.view) || swAnim ||
                          audio_active() || dlui_editing(a) ||
-                         (spinning && onPerf);
+                         (spinning && onPerf) || notify_shaking(&a->notify);
                 changed = (strcmp(c, a->lastClock) != 0);
                 need = active || a->dirty || changed;
                 if (a->dirty) a->dirty = 0;
@@ -183,6 +185,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     }
 
 cleanup:
+    ringplay_stop();
     qrmark_hide();
     update_shutdown();          /* 先让检查更新的线程收手，别再往将销毁的窗口发消息 */
     font_dl_shutdown();

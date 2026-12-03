@@ -101,6 +101,7 @@ jobs:
 
           cp "assets/fa-solid-900.ttf"      "$S/软件/Qisland/assets/"
           cp "assets/notice.wav"            "$S/软件/Qisland/assets/"
+          cp "assets/a1.mp3"                "$S/软件/Qisland/assets/"
 
           cp -r LICENSES/. "$S/软件/Qisland/LICENSES/"
           cp LICENSE "$S/软件/Qisland/LICENSE"
@@ -115,10 +116,12 @@ jobs:
           test -f "$S/源码/src/dl_engine.c"
           test -f "$S/源码/src/dlui.c"
           test -f "$S/源码/src/alarm.c"
+          test -f "$S/源码/src/ringplay.c"
           test -f "$S/源码/src/glow.c"
           test -f "$S/源码/nsis/Qisland.nsi"
           test -f "$S/软件/Qisland/assets/fa-solid-900.ttf"
           test -f "$S/软件/Qisland/assets/notice.wav"
+          test -f "$S/软件/Qisland/assets/a1.mp3"
           for f in ATTRIBUTION.txt Font-Awesome-Free-License.txt \
                    MIT-lunar-javascript.txt NOTICE-lunar-calendar.txt \
                    OPPO-Sans-4.0-License-Notice.txt ISC-quirc.txt \
@@ -153,7 +156,7 @@ jobs:
               return ver, f"{a}.{b}.{c}.{d}", f"{a},{b},{c},{d}", bool(re.search(r"[-+]", m.group(5)))
 
           cur = re.search(r'QI_VERSION_STR\s+"([^"]+)"', open(vh, encoding="utf-8").read())
-          current = cur.group(1) if cur else "0.3.7.8"
+          current = cur.group(1) if cur else "0.3.7.9"
           ref = os.environ.get("GITHUB_REF", "")
           tag = os.environ.get("INPUT_TAG", "").strip() or (
               ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else "")

@@ -29,7 +29,7 @@ typedef struct {
     DWORD  lastSample;
     int    sampleCount;
 
-    /* 内存环加载动画状态，只由主线程读写 */
+    /* 内存环加载动画状态，点击时起表，只由主线程读写 */
     DWORD  spinStart;
     DWORD  spinDoneAt;
     int    spinDone;
@@ -46,7 +46,7 @@ int  perf_tick(Perf *p, DWORD now);
 /* 测试用：立即强制采样一次 */
 void perf_force_sample(Perf *p);
 
-/* 内存环加载动画：提权进程拉起时开始，完成消息置标记，展示够最短时长后结束 */
+/* 内存环加载动画：点击即开始，完成消息置标记，展示够最短时长后结束 */
 void perf_spin_begin(Perf *p);
 /* 完成消息到达：返回是否仍在展示动画，调用方据此决定是否立即强制采样 */
 int  perf_spin_done(Perf *p);

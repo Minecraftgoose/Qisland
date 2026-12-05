@@ -8,8 +8,8 @@
 !define MUI_UNICON  "..\src\qisland.ico"
 
 !define APPNAME      "Qisland"
-!define APPVERSION   "0.3.7.9"
-!define APPVERSION4  "0.3.7.9"
+!define APPVERSION   "0.3.8"
+!define APPVERSION4  "0.3.8.0"
 !define UNINSTKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\Qisland"
 !define RUNKEY       "Software\Microsoft\Windows\CurrentVersion\Run"
 !define WNDCLASS     "QislandLayeredClass"
@@ -185,13 +185,17 @@ legacy_done:
   SetOutPath "$INSTDIR\assets"
   File "${SRCDIR}\assets\fa-solid-900.ttf"
   File "${SRCDIR}\assets\notice.wav"
-  File "${SRCDIR}\assets\a1.mp3"
   ; 把升级前备份的 OPPO 字体放回；全新安装 / 没备份过则跳过，
   ; 由程序首次启动自行下载。卸载时仍照常清理，不影响卸载语义。
   StrCmp $FontKeep "" font_restore_done
   IfFileExists "$FontKeep" 0 font_restore_done
   CopyFiles /SILENT /FILESONLY "$FontKeep" "$INSTDIR\assets"
 font_restore_done:
+
+  ; 铃声目录与 exe 平级，用户可自行往里放音频；升级时用同名覆盖内置文件，
+  ; 其余用户文件一律不动。
+  SetOutPath "$INSTDIR\bell"
+  File "${SRCDIR}\bell\a1.mp3"
 
   SetOutPath "$INSTDIR\LICENSES"
   File "${SRCDIR}\LICENSES\ATTRIBUTION.txt"
@@ -235,6 +239,9 @@ Section "Uninstall"
   RMDir "$INSTDIR\LICENSES"
   Delete "$INSTDIR\assets\*.*"
   RMDir "$INSTDIR\assets"
+  ; bell 目录只删内置 a1.mp3，用户放进去的音乐保留
+  Delete "$INSTDIR\bell\a1.mp3"
+  RMDir "$INSTDIR\bell"
   RMDir "$INSTDIR"
 
   Delete "$SMPROGRAMS\Qisland\Qisland.lnk"

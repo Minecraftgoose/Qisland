@@ -26,6 +26,7 @@
 #include "qrscan.h"
 #include "qrmark.h"
 #include "alarm.h"
+#include "ringplay.h"
 
 typedef struct { double x, y, w, h; } DBox;
 
@@ -97,6 +98,28 @@ static int hdots_slot(const Boxes *b, int n, int x)
         double cx, cy, d;
         hdots_center(b, n, i, &cx, &cy);
         d = fabs((double)x - cx);
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+
+/* 第 i 个竖向圆点的中心：竖点绘制与点击跳卡共用，不会错位。 */
+static void vdots_center(const Boxes *b, int i, double *cy)
+{
+    *cy = b->wheel.y + b->wheel.h *
+          (HDOTS_P0 + (HDOTS_P1 - HDOTS_P0) *
+           (double)i / (double)(CARDS_VDOTS - 1));
+}
+
+/* 点 y 最接近第几个竖点（与底部横点的 hdots_slot 对称） */
+static int vdots_slot(const Boxes *b, int y)
+{
+    int i, best = 0;
+    double bd = 1e18;
+    for (i = 0; i < CARDS_VDOTS; i++) {
+        double cy, d;
+        vdots_center(b, i, &cy);
+        d = fabs((double)y - cy);
         if (d < bd) { bd = d; best = i; }
     }
     return best;
@@ -223,20 +246,36 @@ static void compute(App *a, double W, double H, Boxes *b)
     b->dl.start     = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.410, 0.790 * W0, H0 * 0.105 };
     b->dl.list      = (DlBoxR){ L0 + 0.105 * W0, H0 * 0.545, 0.790 * W0, H0 * 0.330 };
 
-    /* 闹钟中岛两态各占整块，列表态左栏加右侧竖条，编辑态四行分区，绘制与命中同源 */
+    /* 闹钟中岛：列表标题与左栏保持原规格，添加按钮为右下角正圆。
+       编辑态按「左主右辅」重排：左侧整块大时间，右侧表单竖列，
+       星期圆点横贯中部，完成作为唯一主行动按钮压住底边。 */
     b->alarm.title   = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.030, 0.660 * W0, H0 * 0.100 };
     b->alarm.back    = (AlarmBox){ L0 + 0.795 * W0, H0 * 0.040, 0.100 * W0, H0 * 0.080 };
-    b->alarm.list    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.160, 0.660 * W0, H0 * 0.720 };
-    b->alarm.del     = (AlarmBox){ b->alarm.list.x + b->alarm.list.w - ALARM_DEL_W,
-                                   b->alarm.list.y, ALARM_DEL_W, b->alarm.list.h };
-    b->alarm.add     = (AlarmBox){ L0 + 0.790 * W0, H0 * 0.160, 0.088 * W0, H0 * 0.720 };
-    b->alarm.hour    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.150, 0.260 * W0, H0 * 0.190 };
-    b->alarm.colon   = (AlarmBox){ L0 + 0.365 * W0, H0 * 0.150, 0.060 * W0, H0 * 0.190 };
-    b->alarm.minute  = (AlarmBox){ L0 + 0.425 * W0, H0 * 0.150, 0.260 * W0, H0 * 0.190 };
-    b->alarm.week    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.370, 0.790 * W0, H0 * 0.110 };
-    b->alarm.ring    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.510, 0.530 * W0, H0 * 0.110 };
-    b->alarm.preview = (AlarmBox){ L0 + 0.655 * W0, H0 * 0.510, 0.240 * W0, H0 * 0.110 };
-    b->alarm.done    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.660, 0.790 * W0, H0 * 0.120 };
+    /* 列表态：圆钮右缘贴到 0.945W0 靠近卡片边缘，列表右缘同步右移，
+       二者间隙仍为 0.130W0 - d（与原版相同），底边与列表齐平。 */
+    {
+        double d = H0 * 0.18;
+        double addRight  = 0.945 * W0;
+        double listRight = addRight - 0.130 * W0;   /* = 0.815W0 */
+        b->alarm.list = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.160,
+                                    listRight - 0.105 * W0, H0 * 0.720 };
+        b->alarm.del  = (AlarmBox){ b->alarm.list.x + b->alarm.list.w - ALARM_DEL_W,
+                                    b->alarm.list.y, ALARM_DEL_W, b->alarm.list.h };
+        b->alarm.add  = (AlarmBox){ L0 + addRight - d,
+                                    H0 * 0.880 - d, d, d };
+    }
+    /* 左上：大时间三块，占满上半左栏 */
+    b->alarm.hour    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.150, 0.190 * W0, H0 * 0.270 };
+    b->alarm.colon   = (AlarmBox){ L0 + 0.295 * W0, H0 * 0.150, 0.030 * W0, H0 * 0.270 };
+    b->alarm.minute  = (AlarmBox){ L0 + 0.325 * W0, H0 * 0.150, 0.190 * W0, H0 * 0.270 };
+    /* 右上：名称输入 → 铃声框，同一竖列对齐 */
+    b->alarm.name    = (AlarmBox){ L0 + 0.575 * W0, H0 * 0.175, 0.320 * W0, H0 * 0.100 };
+    b->alarm.ring    = (AlarmBox){ L0 + 0.575 * W0, H0 * 0.310, 0.320 * W0, H0 * 0.100 };
+    /* 中部：星期圆点横贯，试听贴在右侧 */
+    b->alarm.week    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.470, 0.580 * W0, H0 * 0.110 };
+    b->alarm.preview = (AlarmBox){ L0 + 0.715 * W0, H0 * 0.480, 0.180 * W0, H0 * 0.090 };
+    /* 底部：完成横贯，与列表态竖条底边齐平 */
+    b->alarm.done    = (AlarmBox){ L0 + 0.105 * W0, H0 * 0.665, 0.790 * W0, H0 * 0.195 };
 
     b->play  = (DBox){ L + 0.865 * W, H * 0.46, 0.052 * W, H * 0.36 };
     b->reset = (DBox){ L + 0.925 * W, H * 0.46, 0.052 * W, H * 0.36 };
@@ -393,6 +432,7 @@ void ui_set_view(App *a, int v)
     if (v != a->ui.view) {
         if (a->note.editing) input_end(a);   /* 切档前先保存便签 */
         dlui_blur(a);                         /* 切档前收起下载器输入焦点 */
+        alarm_name_blur(&a->alarm, a);        /* 切档前收起闹钟名称输入 */
         tooltip_hide(a);                     /* 气泡别指着上一张卡的按钮 */
         a->ui.view = v; a->dirty = 1;
         
@@ -472,6 +512,13 @@ void ui_notify_boxes(const App *a, DBoxNotify *body, DBoxNotify *close)
     close->w = b.notifyClose.w; close->h = b.notifyClose.h;
 }
 
+void ui_relayout(App *a)
+{
+    double w, h, r;
+    anim_geometry(&a->anim, &w, &h, &r);
+    ui_layout(a, w * a->u, h * a->u);
+}
+
 void ui_layout(App *a, double W, double H)
 {
     Boxes b;
@@ -526,6 +573,8 @@ void ui_layout(App *a, double W, double H)
                 add_hit(u, setIds[i], s2d(b.set.rows[i]));
         } else if (tab == SET_TAB_UPDATE) {
             add_hit(u, H_SET_UPDATE_BTN, s2d(b.set.updateBtn));
+            for (i = 0; i < SET_DL_COUNT; i++)
+                add_hit(u, H_SET_SRC_0 + i, s2d(b.set.srcBoxes[i]));
         } else {
             add_hit(u, H_ABOUT_REPO, s2d(b.set.aboutRepo));
         }
@@ -543,6 +592,7 @@ void ui_layout(App *a, double W, double H)
     } else if (alarm_view(a->ui.view)) {
         if (a->alarm.editing) {
             add_hit(u, H_ALARM_BACK,    a2d(b.alarm.back));
+            add_hit(u, H_ALARM_NAME,    a2d(b.alarm.name));
             add_hit(u, H_ALARM_HOUR,    a2d(b.alarm.hour));
             add_hit(u, H_ALARM_MINUTE,  a2d(b.alarm.minute));
             add_hit(u, H_ALARM_WEEK,    a2d(b.alarm.week));
@@ -550,7 +600,8 @@ void ui_layout(App *a, double W, double H)
             add_hit(u, H_ALARM_PREVIEW, a2d(b.alarm.preview));
             add_hit(u, H_ALARM_DONE,    a2d(b.alarm.done));
         } else {
-            add_hit(u, H_ALARM_ADD,  a2d(b.alarm.add));
+            if (a->alarm.count < ALARM_MAX)
+                add_hit(u, H_ALARM_ADD, a2d(b.alarm.add));
             add_hit(u, H_ALARM_DEL,  a2d(b.alarm.del));
             add_hit(u, H_ALARM_LIST, a2d(b.alarm.list));
         }
@@ -596,14 +647,14 @@ void ui_draw(App *a, double W, double H, double k)
         return;
     }
 
-    /* 竖列 4 个圆点：只在竖向阶段（vdot 0..2）显示。 一旦进入横向组，整列点不画 —— 改由底部横排圆点接管。 */
+    /* 竖列圆点：只在竖向阶段显示。 一旦进入横向组，整列点不画 —— 改由底部横排圆点接管。
+       中心与 vdots_slot() 同源，点第几个就跳到 vdot 相同的卡。 */
     if (!hdots_on(u->view)) {
         double cx = b.wheel.x + b.wheel.w * 0.5;
         int cur = cards_vdot(u->view);
         for (int i = 0; i < CARDS_VDOTS; i++) {
-            double y = b.wheel.y + b.wheel.h *
-                       (HDOTS_P0 + (HDOTS_P1 - HDOTS_P0) *
-                        (double)i / (double)(CARDS_VDOTS - 1));
+            double y;
+            vdots_center(&b, i, &y);
             int on = (i == cur);
             canvas_disc(c, cx, y, on ? HDOTS_R_ON : HDOTS_R_OFF,
                         on ? ACCENT_R : DIM_R,
@@ -856,7 +907,8 @@ void ui_activate(App *a, int id, int x, int y)
         clip_clear(&a->clip, a);             /* 只清历史，不动系统剪贴板 */
         break;
     case H_NOTIFY_SNOOZE:
-        alarm_snooze(&a->alarm, a, a->notify.snoozeRing);
+        alarm_snooze(&a->alarm, a, a->notify.snoozeRing,
+                     notify_app_name(&a->notify));
         notify_dismiss(&a->notify, a);       /* dismiss 内部收掉当前铃声 */
         break;
     case H_NOTIFY_STOP:
@@ -868,6 +920,7 @@ void ui_activate(App *a, int id, int x, int y)
     case H_SET_UPDATE_BTN:
     case H_SET_LEAVE: case H_SET_OUTSIDE:
     case H_SET_FIRST: case H_SET_NEVER: case H_SET_AUTOSTART:
+    case H_SET_SRC_0: case H_SET_SRC_1: case H_SET_SRC_2:
         settings_click(a, id, x, y);
         break;
     case H_HIDE:
@@ -878,10 +931,9 @@ void ui_activate(App *a, int id, int x, int y)
         a->dirty = 1;
         break;
     case H_PERF_MEM_RING:
-        if (memopt_run(a->hwnd)) {
-            perf_spin_begin(&a->perf);
-            a->dirty = 1;
-        }
+        perf_spin_begin(&a->perf);
+        if (!memopt_run(a->hwnd)) perf_spin_done(&a->perf);
+        a->dirty = 1;
         break;
     case H_QRS_SCAN:
         qrs_start(&a->qrscan, a);
@@ -900,7 +952,7 @@ void ui_activate(App *a, int id, int x, int y)
         qrmark_hide();
         break;
     }
-    case H_ALARM_BACK: case H_ALARM_HOUR: case H_ALARM_MINUTE:
+    case H_ALARM_BACK: case H_ALARM_NAME: case H_ALARM_HOUR: case H_ALARM_MINUTE:
     case H_ALARM_WEEK: case H_ALARM_RING: case H_ALARM_PREVIEW:
     case H_ALARM_DONE: case H_ALARM_ADD:
     case H_ALARM_LIST: case H_ALARM_DEL: {
@@ -939,6 +991,19 @@ void ui_activate(App *a, int id, int x, int y)
         if (id == H_SLIDER_VOL) sys_apply_volume(&a->sys, 1);
         else sys_apply_brightness(&a->sys, 1, a->hwnd);
         break;
+    case H_WHEEL: {
+        /* 点第几个竖点就跳到 vdot 相同的卡；第 5 个点（vdot=4）进横向组默认卡。
+           与竖点绘制共用 vdots_center()，和底部横点点击完全对称。 */
+        Boxes b;
+        double w, h, r;
+        int slot, j;
+        anim_geometry(&a->anim, &w, &h, &r);
+        compute(a, w * a->u, h * a->u, &b);
+        slot = vdots_slot(&b, y);
+        j = cards_anchor(slot);
+        if (j >= 0) ui_set_view(a, j);
+        break;
+    }
     case H_HDOTS: {
         /* 点第几个圆点就跳到该组第几张卡。 用 hdots_slot() 找最近的点， 与 draw_hdots() 用的是同一个 hdots_center()，不会错位。 */
         Boxes b;
@@ -1169,14 +1234,23 @@ static void wheel_core(App *a, int delta, int horiz)
                      (double)c.y >= ab.list.y &&
                      (double)c.y < ab.list.y + ab.list.h;
         int editing = a->alarm.editing;
+        /* 铃声框上滚轮切换 bell 目录里的音频，与时间读数同一套滚轮累加 */
+        int inRing = editing &&
+                     (double)c.x >= ab.ring.x &&
+                     (double)c.x < ab.ring.x + ab.ring.w &&
+                     (double)c.y >= ab.ring.y &&
+                     (double)c.y < ab.ring.y + ab.ring.h;
         seg = editing ? alarm_wheel_seg(&ab, c.x, c.y) : -1;
-        if ((editing && seg >= 0) || (!editing && inList)) {
+        if ((editing && (seg >= 0 || inRing)) || (!editing && inList)) {
             a->wheelAccum += delta;
             while (a->wheelAccum >= WHEEL_DELTA ||
                    a->wheelAccum <= -WHEEL_DELTA) {
                 int st = a->wheelAccum > 0 ? 1 : -1;
                 a->wheelAccum -= st * WHEEL_DELTA;
-                if (editing) alarm_adjust(&a->alarm, seg, st);
+                if (inRing) {
+                    ringplay_scan();
+                    a->alarm.editRing = ringplay_step(a->alarm.editRing, st);
+                } else if (editing) alarm_adjust(&a->alarm, seg, st);
                 else alarm_scroll(&a->alarm, &ab, -st);
                 a->dirty = 1;
             }
@@ -1250,7 +1324,11 @@ void ui_poll(App *a)
 {
     POINT pt, c;
     int down, over;
-    if (!a->visible || !a->hwnd || !IsWindowVisible(a->hwnd)) return;
+    DWORD now = qs_now();
+    if (!a->visible || !a->hwnd || !IsWindowVisible(a->hwnd)) {
+        a->ui.leavePending = 0;
+        return;
+    }
     if (!a->anim.introDone) return;
     if (!GetCursorPos(&pt)) return;
     c = pt;
@@ -1260,16 +1338,30 @@ void ui_poll(App *a)
     if (a->note.editing && a->ui.view != NOTE_VIEW) input_end(a);
     over = anim_inside_target(&a->anim, a->ui.view, a->u, a->canvas.W,
                               HOVER_MARGIN, c.x, c.y);
-    if (a->note.editing) over = 1;                  /* 编辑期间不收起 */
+    if (a->note.editing || alarm_name_focused(&a->alarm))
+        over = 1;                                    /* 编辑期间不收起 */
     /* cd.ended 不再强制展开：归零只弹通知，通知自己负责强制展开 */
     if (notify_active(&a->notify)) over = 1;        /* 通知强制展开到过期/点掉 */
     if (over != a->hover) {
         a->hover = over;
         /* 进入总是展开； 离开是否收起由设置决定。 */
-        if (over) a->anim.expanded = 1;
-        else if (settings_collapse_on_leave(&a->settings))
-            a->anim.expanded = 0;
+        if (over) {
+            a->anim.expanded = 1;
+            a->ui.leavePending = 0;
+        } else if (settings_collapse_on_leave(&a->settings)) {
+            a->ui.leavePending = 1;
+            a->ui.leaveAt = now;
+        }
         a->dirty = 1;
+    }
+    /* 鼠标回来或模式切走都会清表，满 2 秒才收回胶囊 */
+    if (a->ui.leavePending && !a->hover) {
+        if (!settings_collapse_on_leave(&a->settings)) a->ui.leavePending = 0;
+        else if (now - a->ui.leaveAt >= (DWORD)COLLAPSE_LEAVE_MS) {
+            a->anim.expanded = 0;
+            a->ui.leavePending = 0;
+            a->dirty = 1;
+        }
     }
 
     /* 悬停提示：只在「进入 / 退出 / 显示 / 消失」几帧置脏， 气泡显示期间不置脏，静止零重绘不变。 */
@@ -1361,6 +1453,8 @@ void ui_poll(App *a)
     if (down && !a->prevDown) {
         /* 点击卡片外：结束便签编辑并保存（不吞掉这次点击） */
         if (!over && a->note.editing) input_end(a);
+        if (!over && alarm_name_focused(&a->alarm))
+            alarm_name_blur(&a->alarm, a);
         /* 「鼠标点击岛外收起」：只有开启该条件才把展开状态收回胶囊， 且 hover 与 over 保持一致，下一帧不会立刻重新展开。 */
         if (!over && settings_collapse_on_outside(&a->settings) &&
             a->anim.expanded) {
@@ -1374,6 +1468,7 @@ void ui_poll(App *a)
         a->pressY = c.y;
         a->pressMoved = 0;
         a->drag = 0;
+        a->dirty = 1;
         if (a->pressId == H_NOTE) {
             /* 便签：按下即定位 anchor 并清旧选区，拖动时逐帧扩展选区。 这里不走「松开才 activate」的通用逻辑，否则一松手就把刚 框好的选区重新点没了。 */
             NoteBox nb;
@@ -1413,8 +1508,66 @@ void ui_poll(App *a)
         a->pressMoved = 0;
         a->drag = 0;
         a->noteSel = 0;
+        a->dirty = 1;
     }
     a->prevDown = down;
+}
+
+/* 所有按钮的按压反馈：按下时命中区压暗一层，松开即恢复。 形状按控件分类，绘制在全部页面与通知之上。 */
+enum { PRESS_RECT = 0, PRESS_CAP = 1, PRESS_DISC = 2, PRESS_POINT = 3 };
+
+static const struct { int id; int shape; } pressShapes[] = {
+    { H_PLAY, PRESS_CAP },           { H_RESET, PRESS_CAP },
+    { H_HIDE, PRESS_DISC },          { H_BRI, PRESS_DISC },
+    { H_VOL, PRESS_DISC },           { H_TASKMGR, PRESS_DISC },
+    { H_CLIP, PRESS_RECT },          { H_CLIP_CLEAR, PRESS_DISC },
+    { H_QRS_SCAN, PRESS_CAP },
+    { H_DL_PICK, PRESS_CAP },        { H_DL_START, PRESS_CAP },
+    { H_ALARM_ADD, PRESS_DISC },     { H_ALARM_BACK, PRESS_DISC },
+    { H_ALARM_WEEK, PRESS_POINT },   { H_ALARM_RING, PRESS_RECT },
+    { H_ALARM_PREVIEW, PRESS_CAP },  { H_ALARM_DONE, PRESS_CAP },
+    { H_ALARM_DEL, PRESS_POINT },
+    { H_SET_TAB_GEN, PRESS_RECT },   { H_SET_TAB_UPDATE, PRESS_RECT },
+    { H_SET_TAB_ABOUT, PRESS_RECT }, { H_SET_UPDATE_BTN, PRESS_CAP },
+    { H_SET_SRC_0, PRESS_CAP },      { H_SET_SRC_1, PRESS_CAP },
+    { H_SET_SRC_2, PRESS_CAP },
+    { H_SET_LEAVE, PRESS_RECT },     { H_SET_OUTSIDE, PRESS_RECT },
+    { H_SET_FIRST, PRESS_RECT },     { H_SET_NEVER, PRESS_RECT },
+    { H_SET_AUTOSTART, PRESS_RECT }, { H_ABOUT_REPO, PRESS_RECT },
+    { H_NOTIFY_SNOOZE, PRESS_CAP },  { H_NOTIFY_STOP, PRESS_DISC },
+    { H_NOTIFY_CLOSE, PRESS_POINT }
+};
+
+static void ui_press_draw(App *a, double k)
+{
+    RECT rc;
+    int i, shape = -1, id = a->pressId;
+    double x, y, w, h, rad, inset;
+
+    if (id == H_NONE || a->pressMoved || a->drag || k <= 0.002) return;
+    for (i = 0; i < (int)(sizeof(pressShapes) / sizeof(pressShapes[0])); i++) {
+        if (pressShapes[i].id == id) { shape = pressShapes[i].shape; break; }
+    }
+    if (shape < 0) return;
+    rc = ui_hit_rect(a, id);
+    if (rc.right <= rc.left || rc.bottom <= rc.top) return;
+
+    /* 按住后拖动调值时不压暗整条滑块，只保留按压瞬间那一下 */
+    if (shape == PRESS_POINT) {
+        canvas_disc(&a->canvas, (double)a->pressX, (double)a->pressY,
+                    QS_DP(16.0), 0, 0, 0, k * 0.22);
+        return;
+    }
+    inset = QS_DP(1.0);
+    x = (double)rc.left + inset;
+    y = (double)rc.top + inset;
+    w = (double)(rc.right - rc.left) - 2.0 * inset;
+    h = (double)(rc.bottom - rc.top) - 2.0 * inset;
+    if (w <= 0.0 || h <= 0.0) return;
+    if (shape == PRESS_DISC)      rad = (w < h ? w : h) * 0.5;
+    else if (shape == PRESS_CAP)  rad = h * 0.5;
+    else                          rad = QS_DP(10.0);
+    canvas_round(&a->canvas, x, y, w, h, rad, 0, 0, 0, k * 0.22);
 }
 
 void ui_render(App *a)
@@ -1471,6 +1624,7 @@ void ui_render(App *a)
         double k = qs_clamp((a->anim.exp - 0.22) / 0.55, 0.0, 1.0);
         ui_layout(a, W, H);
         ui_draw(a, W, H, k);
+        ui_press_draw(a, k);
     } else {
         a->ui.hitN = 0;
         SetRect(&a->ui.wheelRect, 0, 0, 0, 0);

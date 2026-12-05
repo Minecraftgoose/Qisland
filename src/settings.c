@@ -9,11 +9,12 @@
 #include "anim.h"
 #include "about.h"
 #include "update.h"
+#include "dl_engine.h"
 #include "version.h"
 
 /* 路径与持久化 */
 #define SET_MAGIC   0x51455354u   /* 'QSET' */
-#define SET_VERSION 2u            /* v2 = 单选 mode； v1 = 旧版位掩码，读时迁移 */
+#define SET_VERSION 3u            /* v3 = 追加下载源； v2 = 单选 mode； v1 = 位掩码 */
 
 static void settings_path(WCHAR *out, size_t cap)
 {
@@ -64,10 +65,16 @@ static void settings_load(Settings *s)
            : SET_TAB_GENERAL;
     if (ver == 1) {
         s->collapseMode = mask_to_mode(b);
-    } else if (ver == SET_VERSION) {
+    } else if (ver >= 2) {
         /* 单选必选：越界值一律回默认，永远保证恰好一个 ON */
         s->collapseMode = ((int)b >= 0 && (int)b < SET_MODE_COUNT)
                           ? (int)b : SET_MODE_LEAVE;
+    }
+    if (ver >= 3) {
+        DWORD d = 0;
+        if (ReadFile(h, &d, 4, &got, NULL) && got == 4 &&
+            (int)d >= 0 && (int)d < SET_DL_COUNT)
+            s->dlSource = (int)d;
     }
 done:
     CloseHandle(h);
@@ -78,7 +85,8 @@ static void settings_save(const Settings *s)
     WCHAR path[MAX_PATH];
     HANDLE h;
     DWORD magic = SET_MAGIC, ver = SET_VERSION;
-    DWORD tab = (DWORD)s->tab, mode = (DWORD)s->collapseMode, wrote = 0;
+    DWORD tab = (DWORD)s->tab, mode = (DWORD)s->collapseMode;
+    DWORD src = (DWORD)s->dlSource, wrote = 0;
 
     settings_path(path, MAX_PATH);
     h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
@@ -88,6 +96,7 @@ static void settings_save(const Settings *s)
     WriteFile(h, &ver,   4, &wrote, NULL);
     WriteFile(h, &tab,   4, &wrote, NULL);
     WriteFile(h, &mode,  4, &wrote, NULL);
+    WriteFile(h, &src,   4, &wrote, NULL);
     CloseHandle(h);
 }
 
@@ -188,7 +197,9 @@ void settings_init(Settings *s)
     s->tab = SET_TAB_GENERAL;
     /* 默认沿用程序原有交互：鼠标离开即收起。 单选必选，永远有一个 ON。 */
     s->collapseMode = SET_MODE_LEAVE;
+    s->dlSource = SET_DL_DEFAULT;
     settings_load(s);            /* 兼容 v1 位掩码文件，自动迁移成单选 */
+    dl_source_set(s->dlSource);
     s->autostart = autostart_read();
     s->autostartOK = 1;
     sw_snap(s);                  /* 启动不播放动画，直接落在正确状态 */
@@ -258,6 +269,16 @@ void settings_boxes(double W, double H, double L, SetBoxes *b)
                             rw * UPD_BTN_W_RATIO, H * UPD_BTN_H };
     b->updateBody = (SBox){ rx, H * UPD_BODY_Y,
                             rw - H * UPD_SCROLL_GAP, H * UPD_BODY_H };
+    /* 下载源三选一：整行等分，绘制与命中同源 */
+    {
+        double gap = W * UPD_SRC_GAP;
+        double bw = (b->updateBody.w - 2.0 * gap) / (double)SET_DL_COUNT;
+        for (i = 0; i < SET_DL_COUNT; i++)
+            b->srcBoxes[i] = (SBox){ rx + (bw + gap) * (double)i,
+                                     H * UPD_SRC_Y, bw, H * UPD_SRC_H };
+        b->srcPx = qs_iclamp((int)(H * UPD_SRC_PX_RATIO),
+                             UPD_SRC_PX_MIN, UPD_SRC_PX_MAX);
+    }
 
     b->tabPx   = qs_iclamp((int)(H * SET_TAB_PX_RATIO),   SET_TAB_PX_MIN,   SET_TAB_PX_MAX);
     b->groupPx = qs_iclamp((int)(H * SET_GROUP_PX_RATIO), SET_GROUP_PX_MIN, SET_GROUP_PX_MAX);
@@ -426,6 +447,36 @@ static void draw_update(App *a, double H, const SetBoxes *b, double k)
                         INK_R, INK_G, INK_B, k);
     }
 
+    /* 下载源三选一：默认项胶囊高亮，其余深灰，绘制与命中同源 */
+    {
+        static const WCHAR *labels[SET_DL_COUNT] = {
+            L"GitHub 直下", L"gh-proxy", L"开源驿站" };
+        int i, cur = a->settings.dlSource;
+        int gr, gg, gb;
+        ctl_glow_tint(UPD_BTN_R, UPD_BTN_G, UPD_BTN_B, &gr, &gg, &gb);
+        font_draw_label(&a->fonts, c, L"下载源", b->updTextPx,
+                        body->x, H * UPD_SRC_LABEL_Y, 0,
+                        ABOUT_LABEL_R, ABOUT_LABEL_G, ABOUT_LABEL_B, k);
+        for (i = 0; i < SET_DL_COUNT; i++) {
+            const SBox *sb = &b->srcBoxes[i];
+            double r = sb->h * 0.5;
+            if (i == cur) {
+                ctl_glow_roundbox(c, sb->x, sb->y, sb->w, sb->h, r,
+                                  CTL_GLOW_AMP * k * 0.85, gr, gg, gb);
+                canvas_round(c, sb->x, sb->y, sb->w, sb->h, r,
+                             UPD_BTN_R, UPD_BTN_G, UPD_BTN_B, k * 0.85);
+            } else {
+                canvas_round(c, sb->x, sb->y, sb->w, sb->h, r,
+                             DIM_R / 2, DIM_G / 2, DIM_B / 2, k * 0.55);
+            }
+            font_draw_label(&a->fonts, c, labels[i], b->srcPx,
+                            sb->x + sb->w * 0.5, sb->y + sb->h * 0.5, 1,
+                            i == cur ? INK_R : DIM_R,
+                            i == cur ? INK_G : DIM_G,
+                            i == cur ? INK_B : DIM_B, k);
+        }
+    }
+
     docH  = update_doc(a, txt, body, b->updTextPx, 0.0, 0, k);
     viewH = body->h;
     update_result_set_doch(docH, viewH);
@@ -532,6 +583,10 @@ void settings_click(App *a, int id, int x, int y)
         /* 以注册表为唯一真值，写失败就不改界面状态 */
         s->autostart = autostart_read();
         break;
+    case H_SET_SRC_0: case H_SET_SRC_1: case H_SET_SRC_2:
+        s->dlSource = id - H_SET_SRC_0;
+        dl_source_set(s->dlSource);
+        break;
     default: return;
     }
     settings_save(s);
@@ -548,3 +603,4 @@ int settings_collapse_on_outside(const Settings *s)
 int settings_collapse_on_first(const Settings *s)
 { return s->collapseMode == SET_MODE_FIRST; }
 int settings_autostart(const Settings *s) { return s->autostart; }
+int settings_dl_source(const Settings *s) { return s->dlSource; }

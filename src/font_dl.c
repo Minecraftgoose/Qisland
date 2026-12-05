@@ -74,9 +74,10 @@ static void log_fail(const char *body)
 static DWORD WINAPI dl_thread(LPVOID arg)
 {
     WCHAR ttf[MAX_PATH], inst[MAX_PATH];
-    char proxyMain[1024], proxyMaster[1024], err[DL_ERR_CHARS] = "";
+    char srcMain[1024], srcMaster[1024], err[DL_ERR_CHARS] = "";
     const char *src[4];
-    int ok;
+    const char *prefix;
+    int n, ok;
     (void)arg;
 
     font_dl_cache_path(ttf, MAX_PATH);
@@ -87,20 +88,26 @@ static DWORD WINAPI dl_thread(LPVOID arg)
         return 0;
     }
     ensure_dirs();
-    dl_log_line("[字体] 开始下载 | 源=%d", 4);
 
-    _snprintf(proxyMain, sizeof(proxyMain), "%s%s",
-              QI_GHPROXY_PREFIX, OPPO_RAW_MAIN);
-    _snprintf(proxyMaster, sizeof(proxyMaster), "%s%s",
-              QI_GHPROXY_PREFIX, OPPO_RAW_MASTER);
-    proxyMain[sizeof(proxyMain) - 1] = 0;
-    proxyMaster[sizeof(proxyMaster) - 1] = 0;
-    src[0] = proxyMain;
-    src[1] = proxyMaster;
-    src[2] = OPPO_RAW_MAIN;
-    src[3] = OPPO_RAW_MASTER;
+    prefix = dl_source_prefix(dl_source_get());
+    if (!prefix[0]) {
+        src[0] = OPPO_RAW_MAIN;
+        src[1] = OPPO_RAW_MASTER;
+        n = 2;
+    } else {
+        _snprintf(srcMain, sizeof(srcMain), "%s%s", prefix, OPPO_RAW_MAIN);
+        _snprintf(srcMaster, sizeof(srcMaster), "%s%s", prefix, OPPO_RAW_MASTER);
+        srcMain[sizeof(srcMain) - 1] = 0;
+        srcMaster[sizeof(srcMaster) - 1] = 0;
+        src[0] = srcMain;
+        src[1] = srcMaster;
+        src[2] = OPPO_RAW_MAIN;
+        src[3] = OPPO_RAW_MASTER;
+        n = 4;
+    }
+    dl_log_line("[字体] 开始下载 | 源=%d", n);
 
-    ok = dl_fetch(src, 4, ttf, DL_KIND_FONT, DL_VAL_TTF,
+    ok = dl_fetch(src, n, ttf, DL_KIND_FONT, DL_VAL_TTF,
                   L"OPPO Sans 4.0", &g_abort, NULL, NULL, err, sizeof(err));
     if (g_abort) return 0;
     if (ok) {

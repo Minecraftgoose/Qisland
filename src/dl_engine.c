@@ -22,6 +22,32 @@
 
 enum { CH_OK = 0, CH_RETRY = 1, CH_SINGLE = 2, CH_NEXT = 3 };
 
+/* 默认源是设置页的当前选择，后台线程用原子读，不与 UI 抢锁 */
+static volatile LONG g_dlSrc = DL_SRC_GHPROXY;
+
+void dl_source_set(int src)
+{
+    if (src < 0 || src >= DL_SRC_COUNT) src = DL_SRC_GHPROXY;
+    SET(&g_dlSrc, src);
+}
+
+int dl_source_get(void) { return READ(&g_dlSrc); }
+
+const char *dl_source_prefix(int src)
+{
+    if (src == DL_SRC_GHPROXY) return QI_GHPROXY_PREFIX;
+    if (src == DL_SRC_KAIYUAN) return QI_KAIYUAN_PREFIX;
+    return "";
+}
+
+void dl_source_order(int *out)
+{
+    int cur = dl_source_get(), i;
+    if (cur < 0 || cur >= DL_SRC_COUNT) cur = DL_SRC_GHPROXY;
+    for (i = 0; i < DL_SRC_COUNT; i++)
+        out[i] = (cur + i) % DL_SRC_COUNT;
+}
+
 typedef struct {
     LONGLONG start, end, pos;
     int owner, done, attempts;

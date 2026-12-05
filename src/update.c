@@ -396,8 +396,7 @@ typedef struct {
     volatile LONG finished, netActive, netStart, timedOut, netKind;
     HttpSlots    slots;
     char         tag[64];
-    char         url[1024];      /* 加速地址 */
-    char         direct[1024];   /* 加速不可用时回退的官方直链 */
+    char         urls[DL_SRC_COUNT][DL_URL_CHARS];  /* 默认源在前，其余按序回退 */
     WCHAR        setup[1024];
 } UpdCtx;
 
@@ -698,10 +697,12 @@ static void make_setup_url(char *url, int cap, const char *tag, const char *ver)
     url[cap - 1] = 0;
 }
 
-/* 加速地址就是前缀加整条官方直链 */
-static void make_proxy_url(char *out, int cap, const char *direct)
+/* 加速地址是前缀加整条官方直链，GitHub 直下模式前缀为空 */
+static void make_src_url(char *out, int cap, const char *direct, int src)
 {
-    _snprintf(out, cap, "%s%s", QI_GHPROXY_PREFIX, direct);
+    const char *p = dl_source_prefix(src);
+    if (!p || !p[0]) _snprintf(out, cap, "%s", direct);
+    else _snprintf(out, cap, "%s%s", p, direct);
     out[cap - 1] = 0;
 }
 
@@ -742,15 +743,14 @@ static void upd_progress_cb(void *ctx, LONGLONG done, LONGLONG total, int thread
 static DWORD WINAPI upd_dl_thread(LPVOID arg)
 {
     UpdCtx *c = (UpdCtx *)arg;
-    const char *src[2];
+    const char *src[DL_SRC_COUNT];
     char err[DL_ERR_CHARS] = "";
-    int ok;
+    int i, ok;
     UpdMsg *m;
 
     net_begin(c, 2);
-    src[0] = c->url;       /* gh-proxy 加速 */
-    src[1] = c->direct;    /* 官方直链 */
-    ok = dl_fetch(src, 2, c->setup, DL_KIND_UPDATE, DL_VAL_PE,
+    for (i = 0; i < DL_SRC_COUNT; i++) src[i] = c->urls[i];
+    ok = dl_fetch(src, DL_SRC_COUNT, c->setup, DL_KIND_UPDATE, DL_VAL_PE,
                   L"更新安装包", &c->slots.abort,
                   upd_progress_cb, c, err, sizeof(err));
     net_end(c);
@@ -783,14 +783,15 @@ static void update_start_download(HWND hwnd)
 {
     UpdCtx *c;
     HANDLE th;
-    char ver[64], direct[1024], proxy[1024];
+    char ver[64], direct[1024];
+    int order[DL_SRC_COUNT], i;
     WCHAR dst[1024];
 
     if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
     tag_to_ver(g_newTag, ver, sizeof(ver));
     if (!ver[0] || !g_newTag[0]) { InterlockedExchange(&g_busy, 0); return; }
     make_setup_url(direct, sizeof(direct), g_newTag, ver);
-    make_proxy_url(proxy, sizeof(proxy), direct);
+    dl_source_order(order);
     make_setup_path(dst, 1024, ver);
     if (!dst[0]) { InterlockedExchange(&g_busy, 0); return; }
 
@@ -805,10 +806,8 @@ static void update_start_download(HWND hwnd)
     c = (UpdCtx *)calloc(1, sizeof(*c));
     if (!c) { InterlockedExchange(&g_busy, 0); return; }
     c->hwnd = hwnd;
-    _snprintf(c->url, sizeof(c->url), "%s", proxy);
-    c->url[sizeof(c->url) - 1] = 0;
-    _snprintf(c->direct, sizeof(c->direct), "%s", direct);
-    c->direct[sizeof(c->direct) - 1] = 0;
+    for (i = 0; i < DL_SRC_COUNT; i++)
+        make_src_url(c->urls[i], DL_URL_CHARS, direct, order[i]);
     wcsncpy(c->setup, dst, 1023);
     c->setup[1023] = 0;
 

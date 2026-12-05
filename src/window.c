@@ -69,6 +69,16 @@ int window_text_cursor(const App *a, int cx, int cy)
     NoteBox nb;
     if (!a || !a->visible) return 0;
     if (notify_active(&a->notify)) return 0;   /* 通知卡片不是文本编辑区 */
+    /* 闹钟添加态：名称输入框悬停给工型指针，几何与点击命中同源 */
+    if (cards_draw(a->ui.view) == DRAW_ALARM && a->anim.exp > 0.5 &&
+        a->alarm.editing) {
+        AlarmBoxes ab;
+        const AlarmBox *e;
+        ui_alarm_boxes(a, &ab);
+        e = &ab.name;
+        return cx >= e->x && cx < e->x + e->w &&
+               cy >= e->y && cy < e->y + e->h;
+    }
     /* 下载器中岛：两个输入框悬停给工型指针，几何与点击命中同源 */
     if (cards_draw(a->ui.view) == DRAW_DL && a->anim.exp > 0.5) {
         DlBoxes db;
@@ -228,6 +238,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         msg == WM_IME_ENDCOMPOSITION || msg == WM_IME_CHAR ||
         msg == WM_KILLFOCUS) {
         if (dlui_message(a, hwnd, msg, wp, lp)) return 0;
+        if (alarm_message(a, hwnd, msg, wp, lp)) return 0;
         if (input_message(a, hwnd, msg, wp, lp)) return 0;
     }
 

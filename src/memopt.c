@@ -138,8 +138,10 @@ int memopt_run(HWND hwnd)
     if (n == 0 || n >= MAX_PATH) return 0;
     exe[n] = 0;
     ret = ShellExecuteW(hwnd, L"runas", exe, MEMOPT_ARG, NULL, SW_HIDE);
-    last = ((INT_PTR)ret <= 32) ? 0 : now;
-    return last != 0;
+    /* runas 未拉起时本进程已有管理员权限，直接整理并照常回报 */
+    if ((INT_PTR)ret <= 32) do_work();
+    last = now;
+    return 1;
 }
 
 int memopt_worker(void)

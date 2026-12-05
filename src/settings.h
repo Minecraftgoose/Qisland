@@ -19,6 +19,13 @@
 #define SET_SW_AUTO       4
 #define SET_SW_N          5
 
+/* 文件下载默认源：与 dl_engine.h 的 DL_SRC_* 同序，越界值回 gh-proxy */
+#define SET_DL_DIRECT     0
+#define SET_DL_GHPROXY    1
+#define SET_DL_KAIYUAN    2
+#define SET_DL_COUNT      3
+#define SET_DL_DEFAULT    SET_DL_GHPROXY
+
 typedef struct { double x, y, w, h; } SBox;
 
 /* 全部几何用**目标态标称尺寸** W0/H0/L0 算（AGENTS.md 第 4 节第 10 条）， 绘制与命中区共用这一份，动画期间不重排、不重算字号。 */
@@ -31,11 +38,12 @@ typedef struct {
     SBox    aboutRepo;                            /* 关于页仓库链接：整行可点（绘制/命中同源） */
     SBox    updateBtn;                            /* 更新页「检查更新」按钮 */
     SBox    updateBody;                           /* 更新页结果区（绘制/滚轮同源） */
+    SBox    srcBoxes[SET_DL_COUNT];               /* 更新页下载源三个选项 */
     double  dividerX, dividerY0, dividerY1;      /* 左右栏竖分隔线 */
     double  fineLineY;                           /* 两组之间的极淡横线 */
     double  fineX0, fineX1;
     int     tabPx, groupPx, rowPx, repoPx;       /* repoPx 也供 about.c 直接取 */
-    int     updTitlePx, updVerPx, updBtnPx, updTextPx;
+    int     updTitlePx, updVerPx, updBtnPx, updTextPx, srcPx;
 } SetBoxes;
 
 typedef struct {
@@ -43,6 +51,7 @@ typedef struct {
     int      collapseMode;     /* SET_MODE_*，单选必选 */
     int      autostart;        /* 注册表真值 */
     int      autostartOK;      /* 最近一次注册表读写是否成功（诊断用，不落盘） */
+    int      dlSource;         /* SET_DL_*，文件下载的默认源 */
     double   swCur[SET_SW_N];  /* 开关动画当前值 0..1（可轻微过冲） */
     double   swVel[SET_SW_N];  /* 弹簧速度 */
     double   aboutScroll;      /* 关于页滚动偏移（设备像素），不持久化 */
@@ -65,5 +74,6 @@ int  settings_collapse_on_leave(const Settings *s);
 int  settings_collapse_on_outside(const Settings *s);
 int  settings_collapse_on_first(const Settings *s);
 int  settings_autostart(const Settings *s);
+int  settings_dl_source(const Settings *s);
 
 #endif /* QISLAND_SETTINGS_H */

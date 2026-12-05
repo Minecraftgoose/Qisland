@@ -88,6 +88,7 @@
 #define SYS_VOL_POLL_MS   150
 #define SYS_BRI_POLL_MS   2000
 #define SYS_USER_GUARD_MS 800
+#define COLLAPSE_LEAVE_MS   1000    /* 「鼠标离开岛收起」的实际延时，文案不变 */
 #define SYS_VOL_EPS       0.004
 #define SYS_BRI_EPS       0.4
 #define CD_DEFAULT_SEC  300
@@ -227,8 +228,10 @@
 
 #define NOTIFY_SOUND_FILE   L"notice.wav"   /* 普通通知音效； 也作 MP3 解码缺失时的兜底循环音 */
 
-/* 闹钟铃声：总响铃时长、试听时长、稍后提醒分钟数 */
-#define ALARM_SOUND_FILE    L"a1.mp3"
+/* 闹钟铃声：exe 同级 bell 目录，内置 a1.mp3 显示为「新世界」 */
+#define ALARM_BELL_DIR      L"bell"
+#define ALARM_BELL_FILE     L"a1.mp3"
+#define ALARM_BELL_NAME     L"新世界"
 #define ALARM_RING_MS       60000
 #define ALARM_PREVIEW_MS    5000
 #define ALARM_SNOOZE_MIN    5
@@ -426,14 +429,23 @@
 #define QI_REPO_OWNER       "Minecraftgoose"
 #define QI_REPO_NAME        "Qisland"
 #define QI_GHPROXY_PREFIX   "https://v4.gh-proxy.org/"
+/* 开源驿站：前缀 + 完整 GitHub 链接，查询参数原样保留 */
+#define QI_KAIYUAN_PREFIX   "https://eo.gh-proxy.cn/github/"
 
 #define UPD_TITLE_Y         0.170       /* 「当前版本」小标题 */
 #define UPD_VER_Y           0.250       /* 版本号 */
-#define UPD_BTN_Y           0.355       /* 按钮 */
-#define UPD_BTN_H           0.110
+#define UPD_BTN_Y           0.340       /* 按钮 */
+#define UPD_BTN_H           0.105
 #define UPD_BTN_W_RATIO     0.520       /* 占右栏宽 */
-#define UPD_BODY_Y          0.510       /* 结果区起点 */
-#define UPD_BODY_H          0.340       /* 止于 0.850H，避开 0.93H 横点 */
+#define UPD_SRC_LABEL_Y     0.482       /* 「下载源」小标题中心 */
+#define UPD_SRC_Y           0.520       /* 三个源选项按钮 */
+#define UPD_SRC_H           0.062
+#define UPD_SRC_GAP         0.012       /* 按钮间距（占卡片宽） */
+#define UPD_SRC_PX_RATIO    0.030
+#define UPD_SRC_PX_MIN      QS_PX(12)
+#define UPD_SRC_PX_MAX      QS_PX(17)
+#define UPD_BODY_Y          0.600       /* 结果区起点，上方留给下载源 */
+#define UPD_BODY_H          0.250       /* 止于 0.850H，避开 0.93H 横点 */
 #define UPD_SCROLL_GAP      0.028       /* 右缘滚动条留白（占卡片高） */
 #define UPD_LINE_GAP        1.55        /* 行高 / 字号 */
 

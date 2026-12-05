@@ -1,8 +1,9 @@
-# Qisland — 仓库根 .gitignore（由源码包内 gitignore 模板整理）
+# Qisland —  .gitignore
 
-# 构建产物：exe / Setup 由 CI 生成并发布到 Release，不入库
+# 构建产物
 *.exe
 *.o
+*.d
 *.obj
 *.a
 *.lib
@@ -17,7 +18,7 @@
 _release/
 Qisland-*-Setup.exe
 
-# 运行时生成的数据（明文，含敏感内容，绝不入库）
+# 运行时生成的数据
 note.txt
 clipboard.bin
 clipboard_test.bin
@@ -38,3 +39,9 @@ perftest.txt
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 目录
+o/
+
+# py
+moveo.py

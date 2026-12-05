@@ -96,11 +96,15 @@ Use: all Qisland downloads (update installer, OPPO Sans font, and the
 ----------------------------------------------------------------
 Both fonts are loaded privately at runtime with AddFontResourceExW
 (FR_PRIVATE) and removed on shutdown. Neither is installed system-wide.
-FA, notice.wav and a1.mp3 stay next to Qisland.exe; a1.mp3 is the first
-alarm ringtone, supplied by the project owner and shipped unmodified.
+FA and notice.wav stay in assets/ next to Qisland.exe. The built-in alarm
+ringtone is bell/a1.mp3 (displayed as "新世界"), supplied by the project
+owner and shipped unmodified. The bell/ directory sits next to the exe:
+Qisland scans it for audio files at runtime, so users may add their own
+music there; playback depends on the system's MCI decoders. Uninstalling
+removes only the built-in a1.mp3 and leaves user files in bell/ intact.
 OPPO Sans is read from the local cache or the legacy install directory
 and falls back to Segoe UI / Microsoft YaHei when absent. A failed font
 download is silent and retried on the next launch; details go to
 %TEMP%\Qisland_font_error.txt.
-The sounds are optional in the same way: if assets/notice.wav or
-assets/a1.mp3 is absent, notifications or alarm rings stay silent.
+The sounds are optional in the same way: if assets/notice.wav is absent,
+notifications stay silent; if bell/ is empty, alarm rings stay silent.

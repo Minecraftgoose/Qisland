@@ -42,9 +42,9 @@ void   notify_show_fa(Notify *n, App *a, unsigned faIcon,
                       const WCHAR *appName, const WCHAR *detail, DWORD ms);
 void   notify_show_icon(Notify *n, App *a, HICON hIcon,
                         const WCHAR *appName, const WCHAR *detail, DWORD ms);
-/* 闹钟到点：FA 铃铛 + 右侧「5分钟后提醒」「✕」，ms 与响铃时长一致 */
-void   notify_show_alarm(Notify *n, App *a, const WCHAR *detail,
-                         int ringtone, DWORD ms);
+/* 闹钟到点：FA 闹表 + 闹钟名称作标题 + 右侧两个按钮，ms 与响铃时长一致 */
+void   notify_show_alarm(Notify *n, App *a, const WCHAR *title,
+                         const WCHAR *detail, int ringtone, DWORD ms);
 
 void   notify_dismiss(Notify *n, App *a);
 void   notify_tick(Notify *n, App *a, DWORD now);  /* 每帧调用，过期才动作 */

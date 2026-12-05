@@ -11,7 +11,7 @@
 
 enum {
     H_NONE = 0,
-    H_WHEEL,          /* 最左竖条：滚轮切换视图（**仅竖向阶段注册**，横向组不注册） */
+    H_WHEEL,          /* 最左竖条：滚轮切视图 / 点竖点跳卡（**仅竖向阶段注册**，横向组不注册） */
     H_HIDE,           /* 2x2 左上：隐藏 */
     H_BRI,            /* 2x2 右上：亮度，单击切模式 / 拖动调值 */
     H_VOL,            /* 2x2 左下：音量，单击切模式 / 拖动调值 */
@@ -40,6 +40,9 @@ enum {
     H_SET_FIRST,      /* 收起模式：岛回到第一个卡片时收起 */
     H_SET_NEVER,      /* 收起模式：永不收起 */
     H_SET_AUTOSTART,  /* 开机自启动 */
+    H_SET_SRC_0,      /* 更新页下载源：GitHub 直下 */
+    H_SET_SRC_1,      /* 更新页下载源：gh-proxy */
+    H_SET_SRC_2,      /* 更新页下载源：开源驿站 */
     H_ABOUT_REPO,     /* 关于页仓库链接：点击用系统默认浏览器打开 */
     H_PERF_MEM_RING,  /* 性能页内存圆环：点击整理系统内存 */
     H_QRS_SCAN,       /* 扫码中岛：扫描屏幕 */
@@ -50,6 +53,7 @@ enum {
     H_DL_START,        /* 下载器中岛：开始下载 / 进度按钮 */
     H_DL_LIST,         /* 下载器中岛：全局任务列表 */
     H_ALARM_BACK,      /* 闹钟添加态：标题右侧返回图标 */
+    H_ALARM_NAME,      /* 闹钟添加态：名称单行输入 */
     H_ALARM_HOUR,      /* 闹钟添加态：小时读数，悬浮滚轮调 */
     H_ALARM_MINUTE,    /* 闹钟添加态：分钟读数，悬浮滚轮调 */
     H_ALARM_WEEK,      /* 闹钟添加态：7 个星期按钮，序号由坐标算 */
@@ -72,11 +76,14 @@ typedef struct {
     int     hitN;
     RECT    wheelRect;
     RECT    hdotsRect;        /* 底部横向圆点命中区（非横向组时为 0） */
+    int     leavePending;     /* 离开岛后等待延时收起 */
+    DWORD   leaveAt;          /* 离开时刻，与 leavePending 成对使用 */
 } Ui;
 
 void  ui_init(Ui *u);
 void  ui_set_view(App *a, int v);
 void  ui_layout(App *a, double w, double h);
+void  ui_relayout(App *a);          /* 用当前动画几何重排命中区 */
 void  ui_draw(App *a, double w, double h, double k);
 int   ui_hit(const App *a, int x, int y);
 void  ui_activate(App *a, int id, int x, int y);

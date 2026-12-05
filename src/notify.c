@@ -143,15 +143,16 @@ void notify_show_icon(Notify *n, App *a, HICON hIcon,
     notify_begin(n, a, ms);
 }
 
-void notify_show_alarm(Notify *n, App *a, const WCHAR *detail,
-                       int ringtone, DWORD ms)
+void notify_show_alarm(Notify *n, App *a, const WCHAR *title,
+                       const WCHAR *detail, int ringtone, DWORD ms)
 {
+    const WCHAR *t = (title && title[0]) ? title : L"闹钟";
     if (!n || !a) return;
     n->alarmMode = 1;
     n->snoozeRing = ringtone;
     n->faIcon = FA_STOPWATCH;
     n->hIcon = NULL;
-    wcsncpy(n->appName, L"Qisland", NOTIFY_APP_MAX - 1);
+    wcsncpy(n->appName, t, NOTIFY_APP_MAX - 1);
     n->appName[NOTIFY_APP_MAX - 1] = 0;
     if (detail) {
         wcsncpy(n->detail, detail, NOTIFY_DETAIL_MAX - 1);

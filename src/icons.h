@@ -21,6 +21,7 @@
 #define FA_GEAR             0xF013  /* gear */
 #define FA_BELL             0xF0F3  /* bell（倒计时结束提示） */
 #define FA_STOPWATCH        0xF2F2  /* stopwatch（闹钟响铃通知，表盘形制） */
+#define FA_PLUS             0xF067  /* plus（右下角添加闹钟圆钮） */
 #define FA_PENCIL           0xF303  /* pencil（便签空态，无文字提示） */
 #define FA_CLIPBOARD        0xF328  /* clipboard（历史空态，无文字提示） */
 #define FA_TRASH_CAN        0xF2ED  /* trash-can（清空历史，仅图标） */

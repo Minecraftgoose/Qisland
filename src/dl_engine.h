@@ -15,6 +15,14 @@ enum { DL_KIND_MANUAL = 0, DL_KIND_UPDATE = 1, DL_KIND_FONT = 2 };
 enum { DL_VAL_NONE = 0, DL_VAL_PE = 1, DL_VAL_TTF = 2 };
 enum { DL_ST_RUN = 0, DL_ST_OK = 1, DL_ST_FAIL = 2, DL_ST_CANCEL = 3 };
 
+/* 文件下载的默认源，设置页「更新」里三选一；其余源按顺序回退 */
+enum { DL_SRC_DIRECT = 0, DL_SRC_GHPROXY = 1, DL_SRC_KAIYUAN = 2, DL_SRC_COUNT = 3 };
+
+void        dl_source_set(int src);
+int         dl_source_get(void);
+const char *dl_source_prefix(int src);   /* 直下返回空串 */
+void        dl_source_order(int *out);   /* out[0] 为当前默认源，其余按序回退 */
+
 typedef struct {
     int      id, kind, state;
     WCHAR    label[DL_LABEL_CHARS];

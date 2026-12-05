@@ -30,6 +30,7 @@ const WCHAR *tooltip_text(int id)
     case H_NOTIFY_CLOSE: return L"关闭通知";
     case H_HDOTS:        return L"滚轮切换卡片，点击跳转";
     case H_ALARM_BACK:    return L"返回列表";
+    case H_ALARM_NAME:    return L"点击输入闹钟名称";
     case H_ALARM_HOUR:    return L"滚轮调整小时";
     case H_ALARM_MINUTE:  return L"滚轮调整分钟";
     case H_ALARM_WEEK:    return L"点击选择生效的星期";
